@@ -205,7 +205,12 @@ mesa_deps() {
         apt)
             local -a pkgs=(meson ninja-build pkg-config git python3-mako
                 python3-yaml llvm-dev libclang-dev libwayland-dev
-                wayland-protocols libdrm-dev libxkbcommon-dev)
+                wayland-protocols libdrm-dev libxkbcommon-dev
+                libxcb1-dev libxcb-dri3-dev libxcb-present-dev
+                libxcb-xfixes0-dev libxcb-shm0-dev libxcb-sync-dev
+                libx11-dev libxext-dev libxfixes-dev libxshmfence-dev
+                libxrandr-dev libexpat1-dev zlib1g-dev libzstd-dev
+                libelf-dev)
             # The SPIR-V translator dev package is versioned on Debian
             # (libllvmspirvlib-19-dev on 13); pick the newest offered.
             local spirv
@@ -224,7 +229,8 @@ mesa_deps() {
         pacman)
             pkg_install meson ninja pkgconf git python-mako python-yaml \
                 llvm clang spirv-llvm-translator wayland wayland-protocols \
-                libdrm libxkbcommon
+                libdrm libxkbcommon libxcb libx11 libxext libxfixes \
+                libxshmfence libxrandr expat zlib zstd libelf
             ;;
         dnf)
             pkg_install meson ninja pkgconf git python3-mako python3-pyyaml \
