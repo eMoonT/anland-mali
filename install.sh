@@ -317,9 +317,13 @@ step_mesa() {
             # dependency checks skipped: this package replaces it in
             # the same step, and the stock file list going away is
             # also the ICD cleanup the kbase stack wants.
-            if pacman -Q mesa >/dev/null 2>&1; then
+            # pacman -Q would also match this package itself through
+            # its provision, so test the literal package name; and a
+            # cleanup step must never abort the install.
+            if pacman -Qq | grep -qx mesa; then
                 log 'removing the stock mesa package (replaced by mesa-panvk-kbase)'
-                sudo pacman -Rdd --noconfirm mesa
+                sudo pacman -Rdd --noconfirm mesa ||
+                    log 'warning: stock mesa removal failed; continuing'
             fi
             pacman_install_local "$pkg" '/usr/*'
         fi
