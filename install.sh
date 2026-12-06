@@ -311,6 +311,16 @@ step_mesa() {
                 fi
             done
             [[ -n $pkg ]] || die 'mesa-kbase Arch package not found after --package'
+            # A stock mesa package conflicts with ours, and pacman's
+            # 'Remove mesa?' prompt defaults to No under --noconfirm,
+            # which aborts the transaction. Remove it first with
+            # dependency checks skipped: this package replaces it in
+            # the same step, and the stock file list going away is
+            # also the ICD cleanup the kbase stack wants.
+            if pacman -Q mesa >/dev/null 2>&1; then
+                log 'removing the stock mesa package (replaced by mesa-panvk-kbase)'
+                sudo pacman -Rdd --noconfirm mesa
+            fi
             pacman_install_local "$pkg" '/usr/*'
         fi
     else
