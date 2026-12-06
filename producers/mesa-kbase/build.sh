@@ -343,6 +343,9 @@ package_arch() {
     stage=$(mktemp -d)
     out=$PWD
     ver=$(mesa_version)
+    # Arch pkgver forbids hyphens (reserved as the pkgrel separator)
+    # and Mesa's version carries one on -devel trees (26.3.0-devel).
+    ver=${ver//-/_}
     stage_tree "$stage"
     size=$(du -sb --apparent-size "$stage" | cut -f1)
     cat >"$stage/.PKGINFO" <<EOF
@@ -357,7 +360,7 @@ size = $size
 arch = $pkg_arch
 license = MIT
 provides = mesa
-conflicts = mesa
+conflict = mesa
 depend = glibc
 depend = libdrm
 depend = zlib
