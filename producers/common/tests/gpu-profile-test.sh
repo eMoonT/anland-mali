@@ -59,6 +59,7 @@ case_env() {
     unset MESA_LOADER_DRIVER_OVERRIDE GALLIUM_DRIVER TURNIP_KMD FD_FORCE_KGSL
     unset PANVK_KBASE_DEVICE PAN_KMOD_RESTRICT_TO_BACKENDS PANVK_KBASE_WSI_NATIVE
     unset PANVK_KBASE_DRI3 VK_ICD_FILENAMES VK_DRIVER_FILES LIBGL_ALWAYS_SOFTWARE
+    unset ANLAND_X11_DRI3 _ANLAND_X11_KBASE_BIN
     unset ANLAND_DRM_DEVICE XWAYLAND_GBM_DEVICE KWIN_RENDER_NODES ANLAND_GPU_HAS_GBM
     unset WLR_RENDERER_ALLOW_SOFTWARE
     export ANLAND_GPU_QUIET=1
@@ -118,7 +119,8 @@ out=$(
     printf '%s\n' "${MESA_LOADER_DRIVER_OVERRIDE:-}" "${GALLIUM_DRIVER:-}" \
         "${PANVK_KBASE_DEVICE:-}" "${PAN_KMOD_RESTRICT_TO_BACKENDS:-}" \
         "${PANVK_KBASE_WSI_NATIVE:-}" "${PANVK_KBASE_DRI3:-}" "${VK_ICD_FILENAMES:-}" \
-        "${VK_DRIVER_FILES:-}" "${ANLAND_ALLOW_NO_DRM:-}" "${ANLAND_DRM_DEVICE:-unset}" "${KWIN_RENDER_NODES:-unset}"
+        "${VK_DRIVER_FILES:-}" "${ANLAND_X11_DRI3:-}" "${ANLAND_ALLOW_NO_DRM:-}" \
+        "${ANLAND_DRM_DEVICE:-unset}" "${KWIN_RENDER_NODES:-unset}"
 )
 assert_eq 'mali: profile' mali-kbase "$(sed -n 1p <<<"$out")"
 assert_eq 'mali: MESA_LOADER_DRIVER_OVERRIDE' zink "$(sed -n 2p <<<"$out")"
@@ -129,9 +131,12 @@ assert_eq 'mali: PANVK_KBASE_WSI_NATIVE' 1 "$(sed -n 6p <<<"$out")"
 assert_eq 'mali: PANVK_KBASE_DRI3' raw "$(sed -n 7p <<<"$out")"
 assert_eq 'mali: ICD path (VK_ICD_FILENAMES)' /usr/share/vulkan/icd.d/panfrost_kbase_icd.aarch64.json "$(sed -n 8p <<<"$out")"
 assert_eq 'mali: ICD path (VK_DRIVER_FILES)' /usr/share/vulkan/icd.d/panfrost_kbase_icd.aarch64.json "$(sed -n 9p <<<"$out")"
-assert_eq 'mali: ANLAND_ALLOW_NO_DRM' 1 "$(sed -n 10p <<<"$out")"
-assert_eq 'mali: no ANLAND_DRM_DEVICE' unset "$(sed -n 11p <<<"$out")"
-assert_eq 'mali: no KWIN_RENDER_NODES' unset "$(sed -n 12p <<<"$out")"
+# The xwayland-kbase launcher is absent in the synthetic root, so the profile
+# must report the software-only outcome.
+assert_eq 'mali: ANLAND_X11_DRI3 (launcher absent)' off "$(sed -n 10p <<<"$out")"
+assert_eq 'mali: ANLAND_ALLOW_NO_DRM' 1 "$(sed -n 11p <<<"$out")"
+assert_eq 'mali: no ANLAND_DRM_DEVICE' unset "$(sed -n 12p <<<"$out")"
+assert_eq 'mali: no KWIN_RENDER_NODES' unset "$(sed -n 13p <<<"$out")"
 
 # --- 4. panthor render node -> mali-panthor -----------------------------
 root=$(new_root panthor)
@@ -314,6 +319,26 @@ out=$(
     anland_gpu_detect
 )
 assert_eq 'empty root still probes: mali-kbase' mali-kbase "$out"
+
+# --- 9. xwayland-kbase launcher present -> ANLAND_X11_DRI3=raw ----------
+# The capability flag exists so diagnostics and docs can branch instead of
+# assuming X11 is always software-only on kbase.
+root=$(new_root xwl-present)
+mkdir -p "$root/dev" "$root/usr/share/vulkan/icd.d" "$root/usr/lib/anland/xwayland-kbase/bin"
+: >"$root/dev/mali0"
+: >"$root/usr/share/vulkan/icd.d/panfrost_kbase_icd.aarch64.json"
+: >"$root/usr/lib/anland/xwayland-kbase/bin/Xwayland"
+chmod +x "$root/usr/lib/anland/xwayland-kbase/bin/Xwayland"
+out=$(
+    case_env
+    export ANLAND_GPU_ROOT=$root
+    # shellcheck source=/dev/null
+    . "$PROFILE_SH"
+    _ANLAND_X11_KBASE_BIN="$root/usr/lib/anland/xwayland-kbase/bin/Xwayland"
+    anland_gpu_apply >/dev/null
+    printf '%s\n' "${ANLAND_X11_DRI3:-}"
+)
+assert_eq 'mali: ANLAND_X11_DRI3 (launcher present)' raw "$out"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ $FAIL -eq 0 ]]

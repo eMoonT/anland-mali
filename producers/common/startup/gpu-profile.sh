@@ -167,6 +167,10 @@ _anland_gpu_unset() {
 }
 
 # Resolve the PanVK kbase ICD without hardcoding one distro layout.
+# Where the xwayland-kbase launcher lives when that package is installed.
+# Its presence is what decides whether X11 gets GPU presentation at all.
+_ANLAND_X11_KBASE_BIN=${_ANLAND_X11_KBASE_BIN:-/usr/lib/anland/xwayland-kbase/bin/Xwayland}
+
 _anland_gpu_kbase_icd() {
     local root f
     root=$(_anland_gpu_root)
@@ -260,8 +264,15 @@ _anland_gpu_apply_mali_kbase() {
     _anland_gpu_set ANLAND_ALLOW_NO_DRM 1
     _anland_gpu_unset ANLAND_DRM_DEVICE
     _anland_gpu_unset KWIN_RENDER_NODES
-    # Xwayland has no GBM device here; let its glamor fall back to llvmpipe
-    # instead of failing on a nonexistent render node.
+    # Xwayland has no GBM device here, so upstream glamor cannot come up. The
+    # xwayland-kbase build adds a dma-buf passthrough DRI3 backend that does not
+    # need one; its launcher sets XWL_DMABUF_PASSTHROUGH itself. Record which
+    # case we are in so diagnostics and docs can branch instead of assuming the
+    # software-only outcome.
+    _anland_gpu_set ANLAND_X11_DRI3 \
+        "$([[ -x $_ANLAND_X11_KBASE_BIN ]] && echo raw || echo off)"
+    # A GBM device would only matter to the upstream backend, which is not in
+    # use when the passthrough build is installed.
     _anland_gpu_unset XWAYLAND_GBM_DEVICE
     _anland_gpu_unset LIBGL_ALWAYS_SOFTWARE
     # wlroots-based producers (mango) need a DRM node for their GL renderer;
@@ -349,8 +360,10 @@ anland_gpu_report() {
     case $profile in
     mali-kbase)
         printf 'gl stack:     zink -> panvk (kbase, /dev/mali0)\n'
-        printf 'limitations:  no DRM render node; Xwayland glamor falls back to llvmpipe;\n'
-        printf '              KWin < 6.8 cannot composite without a DRM device\n'
+        printf 'x11 dri3:     %s\n' "$([[ -x $_ANLAND_X11_KBASE_BIN ]] \
+            && echo 'dma-buf passthrough (xwayland-kbase)' || echo 'software only')"
+        printf 'limitations:  no DRM render node; KWin < 6.8 cannot composite without\n'
+        printf '              a DRM device\n'
         ;;
     adreno-kgsl)
         printf 'gl stack:     freedreno (kgsl)\n'

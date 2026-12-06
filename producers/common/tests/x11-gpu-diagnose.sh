@@ -19,7 +19,7 @@ have() { command -v "$1" >/dev/null 2>&1; }
 say 'environment'
 for v in ANLAND_GPU_PROFILE DISPLAY WAYLAND_DISPLAY XDG_SESSION_TYPE \
     MESA_LOADER_DRIVER_OVERRIDE GALLIUM_DRIVER LIBGL_ALWAYS_SOFTWARE \
-    VK_DRIVER_FILES PANVK_KBASE_DRI3 PANVK_KBASE_DEVICE \
+    VK_DRIVER_FILES PANVK_KBASE_DRI3 PANVK_KBASE_DEVICE ANLAND_X11_DRI3 \
     XWAYLAND_GBM_DEVICE WLR_RENDERER_ALLOW_SOFTWARE; do
     printf '%-32s %s\n' "$v" "${!v:-<unset>}"
 done
@@ -55,7 +55,26 @@ for n in /dev/dri/renderD*; do
 done
 [[ $found == 1 ]] || echo 'no /dev/dri/renderD* — Xwayland GBM/glamor cannot initialise'
 
-say 'Wayland apps — native backend is the only GPU path on kbase'
+say 'X11 DRI3 backend'
+_kbase_bin=${ANLAND_X11_KBASE_BIN:-/usr/lib/anland/xwayland-kbase/bin/Xwayland}
+if [[ -x $_kbase_bin ]]; then
+    printf 'xwayland-kbase launcher: %s\n' "$_kbase_bin"
+    # satellite resolves Xwayland through PATH; a systemd unit or a non-login
+    # shell never sees /etc/profile.d, so check what satellite will actually run.
+    resolved=$(command -v Xwayland 2>/dev/null || true)
+    if [[ -n $resolved && $resolved != "$_kbase_bin" ]]; then
+        printf 'PATH resolves Xwayland to: %s  (launcher NOT selected)\n' "$resolved"
+    elif [[ -n $resolved ]]; then
+        printf 'PATH resolves Xwayland to: %s  (launcher selected)\n' "$resolved"
+    else
+        printf 'Xwayland not in PATH; satellite will not find it\n'
+    fi
+else
+    printf 'xwayland-kbase launcher: absent (%s)\n' "$_kbase_bin"
+fi
+
+say 'Wayland apps — the GPU path that never depends on X11'
+
 cat <<'EOF'
   SDL2          SDL_VIDEODRIVER=wayland
   GTK3/4        GDK_BACKEND=wayland
@@ -72,12 +91,22 @@ if [[ -r $HERE/../startup/x11-wayland-env.sh ]]; then
 fi
 
 say 'verdict'
+_kbase_bin=${ANLAND_X11_KBASE_BIN:-/usr/lib/anland/xwayland-kbase/bin/Xwayland}
 if [[ ${ANLAND_GPU_PROFILE:-} == mali-kbase ]]; then
-    cat <<'EOF'
-  mali-kbase profile: no DRM render node. Xwayland DRI3/glamor cannot be
-  brought up with the current Mesa (no kbase GBM backend). X11 applications
-  will use software rendering. Use a native Wayland backend above for GPU.
-EOF
+    echo '  mali-kbase profile: no DRM render node, so upstream Xwayland glamor'
+    echo '  cannot come up (no kbase GBM backend).'
+    if [[ -x $_kbase_bin ]]; then
+        echo
+        echo '  The xwayland-kbase passthrough build is installed: it registers a'
+        echo '  DRI3 backend that wraps the client dma-buf directly, so X11 GL and'
+        echo '  Vulkan apps render on the GPU without a DRM node.'
+        echo '  Check "X11 DRI3 backend" above that satellite runs the launcher.'
+    else
+        echo
+        echo '  Install the xwayland-kbase package to get GPU presentation for X11'
+        echo '  apps; without it they fall back to software rendering. Native'
+        echo '  Wayland backends work either way.'
+    fi
 elif [[ ${ANLAND_GPU_PROFILE:-} == adreno-kgsl ]]; then
     cat <<'EOF'
   adreno-kgsl profile: a render node should exist; Xwayland DRI3 can work.

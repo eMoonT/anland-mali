@@ -1,21 +1,40 @@
-# X11（DRI3）GPU 呈现现状与处理方案
+# X11（DRI3）GPU 呈现：问题、解决方案与现状
 
 本文记录天玑 / Mali（kbase，无 DRM render node）环境下 X11 应用 GPU 呈现
-问题的完整分析，以及本分支采取的处理方式。
+问题的分析过程，以及最终落地的解决方案。
+
+> **现状（2026-12-07）**：这个问题**已经解决**。独立的
+> [xwayland-kbase](https://github.com/eMoonT/xwayland-kbase) 项目给 Xwayland
+> 加了一个与 GBM 并列的 dma-buf 直通 DRI3 后端，在天玑 9400+ / Mali-G925
+> 真机上验证通过。本文第 2 节记录的"上游为什么不行"仍然成立，第 3 节记录
+> 当初被否决的方案，第 4 节是实际落地的措施。
 
 ## 1. 结论先行
 
-**X11 应用在这套栈上拿不到 GPU 呈现，是 X server 侧的结构性限制，不是一个
-环境变量或单一补丁能修好的。** 本分支不承诺"修好 DRI3"，而是：
+上游 Xwayland 的 DRI3 锚在 glamor/GBM 的 DRM 设备上，kbase 没有 render node，
+所以**原版 Xwayland 走不通**——这一点没有变，第 2 节的分析依然有效。
 
-1. 在 satellite 转发 dmabuf 的边界做一次**防御性 modifier 归一化**，把私有的
-   `0x4fa` 映射回 LINEAR（对齐 anland 现有 `xwayland.patch` 的同类处理）；
-2. 提供**诊断脚本**，让使用者能确认卡在哪一环；
-3. 提供**可选的 Wayland 后端环境变量**，让 X11 工具包直接走 Wayland 原生后端
-   ——这是目前唯一已在真机验证可用的 GPU 路径；
-4. 如实记录哪些方案不可行，避免后续重复踩坑。
+但"没有 render node"并不等于"DRI3 不可行"。Termux:X11 的 Lorie DDX 早就证明
+过：只要 X server 自己实现 `dri3_screen_info` 钩子，把客户端传来的 dma-buf
+直接包成 pixmap、再原样交给呈现端，**完全不需要 GBM，也不需要改 xserver 核心**。
 
-## 2. 为什么 X11 GPU 走不通
+[xwayland-kbase](https://github.com/eMoonT/xwayland-kbase) 就是把这条思路移植到
+Xwayland 的成果。真机实测（天玑 9400+ / Mali-G925 / niri + Anland 全链路）：
+
+| 应用 | 结果 |
+|---|---|
+| glmark2-es2（GLX → zink） | 持续动画，首场景 5441 FPS |
+| vkcube（Vulkan） | 旋转正常 |
+| Godot 4.3 编辑器 + 运行时（X11 + Vulkan） | 完整出画 |
+| glxinfo | 直通 zink 上下文可用 |
+| Chromium（X11） | ❌ GPU 进程数秒后 PanVK 设备丢失（见 §4.4） |
+| Blender（X11-only 构建） | ❌ 被 PanVK 顶点级 SSBO 上限挡住（见 §4.4） |
+
+本仓库在这个基础上的工作：在 profile 里暴露 `ANLAND_X11_DRI3` 能力标志、
+让诊断脚本按实际后端分支、并在 satellite 转发边界做一次防御性 modifier
+归一化。
+
+## 2. 上游 Xwayland 为什么走不通
 
 链路涉及三层，任何一层缺能力都会退化到软件渲染：
 
@@ -68,7 +87,7 @@ satellite 层"补一个 DRI3"。
 
 所以 `PANVK_KBASE_DRI3=raw` 在 anland 栈里没有生效路径。
 
-## 3. 已评估并否决的方案
+## 3. 当初评估并否决的方案（记录，避免重复踩坑）
 
 | 方案 | 结论 | 原因 |
 |---|---|---|
@@ -93,7 +112,7 @@ satellite 层"补一个 DRI3"。
 这是**防御性**改动：在标准 kbase 栈上它不会触发（Mali 不发 `0x4fa`），但如果
 接入任何走 raw-FD DRI3 的 X server，它能避免非法 modifier 导致 wl_buffer 被拒。
 
-### 4.2 Wayland 原生后端（唯一 GPU 路径）
+### 4.2 Wayland 原生后端（始终可用的备选路径）
 
 `producers/common/startup/x11-wayland-env.sh`（可选 source）导出工具包的
 Wayland 后端变量：
@@ -125,7 +144,52 @@ producers/common/tests/x11-gpu-diagnose.sh
 并按 GPU profile 给出结论。
 
 
-## 5.1 常见报错：vkmark "DRI3 not available" / glXChooseFBConfig failed
+### 4.4 xwayland-kbase：dma-buf 直通后端
+
+真正解决 X11 GPU 呈现的是独立项目
+[xwayland-kbase](https://github.com/eMoonT/xwayland-kbase)：它给上游 Xwayland
+新增一个与 GBM 并列的后端，`pixmap_from_fds` 只保存客户端传来的 fd、不做 GBM
+导入，窗口呈现时用 linux-dmabuf 把同一块 dma-buf 包成 `wl_buffer` 交给合成器。
+Anland 本体（daemon / consumer / producer）零改动。
+
+安装后由 launcher 设好环境，satellite 通过 `PATH` 找到它：
+
+```sh
+# launcher 自己设置，不需要手动导出
+XWL_DMABUF_PASSTHROUGH=1
+XWL_KBASE_DEVICE=/dev/mali0
+XWL_KBASE_NO_FLIP=1
+```
+
+`producers/niri/Arch_v5/startup.sh` 会把
+`/usr/lib/anland/xwayland-kbase/bin/Xwayland` 前置进 `PATH`，因为 systemd 单元和
+非登录 shell 都看不到 `/etc/profile.d` 的 PATH 改动。
+
+`gpu-profile.sh` 在 mali-kbase 分支里据此导出能力标志：
+
+```sh
+ANLAND_X11_DRI3=raw   # launcher 存在
+ANLAND_X11_DRI3=off   # 未安装，X11 走软件渲染
+```
+
+诊断脚本 `producers/common/tests/x11-gpu-diagnose.sh` 会读这个标志，并额外检查
+`command -v Xwayland` 是否真的解析到 launcher——satellite 是按 `PATH` 找的，
+路径不对就静默退回原版二进制。
+
+#### 两个已知限制
+
+**Chromium（X11）**：GPU 进程数秒后 PanVK 设备丢失，反复崩溃后 Chromium 自行
+禁用 GPU。定位在 mesa-kbase fork 的 X11 WSI 层（多表面 + 交换链 churn），不是
+直通后端的缺陷。FauxVkDB 的实测数据可以佐证：PanVK 的 `core.wsi.present_wait`
+检查结果是 **fail**（扩展宣告了但不工作），而 Chromium 的 X11 WSI 依赖 present
+fence 语义。可用姿势是 Chromium 走 Wayland + ANGLE Vulkan
+（`--ozone-platform=wayland --use-angle=vulkan`）。
+
+**Blender（X11-only 构建）**：能启动并渲染对话框，但完整启动被 PanVK 的
+`GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS = 0` 挡住（Mali 分块架构限制），属驱动层，
+与本链路无关。
+
+## 5. 常见报错：vkmark "DRI3 not available" / glXChooseFBConfig failed
 
 ```
 DRI3 not available
@@ -164,17 +228,21 @@ vulkaninfo --summary              # 只查设备，不需要 WSI
 纯 GLX 工具（glxinfo、部分只支持 X11 的基准）没有 Wayland 后端，只能软件渲染，
 无法在这套栈上得到 GPU 数据。
 
-## 5. 建议
+## 6. 建议
 
-- 需要 GPU 的应用：优先选 Wayland 后端（Godot、SDL2、GTK、Qt、Flatpak Blender）。
-- 必须用 X11 的应用：接受软件渲染，或改用带 Wayland 后端的构建。
-- 想彻底解决：需要给 Xwayland 增加不依赖 GBM/render-node 的 DRI3 后端，
-  或为 kbase 实现 GBM/DRM shim——这属于上游 X server / Mesa 的工程，超出
-  anland 补丁范围。
+- **X11 应用要 GPU**：装 xwayland-kbase，然后确认 `ANLAND_X11_DRI3=raw` 且
+  `command -v Xwayland` 指向 launcher。
+- **Chromium**：走 Wayland + `--use-angle=vulkan`，X11 下 GPU 会被禁用。
+- **Blender**：用带 Wayland 后端的构建（Flatpak），X11-only 构建受 PanVK 的
+  顶点 SSBO 上限限制。
+- **Wayland 原生后端**（Godot、SDL2、GTK、Qt）永远是最省事的路，不依赖上述任何一层。
 
-## 6. 相关上游
+## 7. 相关上游
 
+- [eMoonT/xwayland-kbase](https://github.com/eMoonT/xwayland-kbase) — 本文所述的
+  dma-buf 直通后端，含设计文档与真机验证记录
 - Supreeeme/xwayland-satellite — 上游 satellite
 - Ac1d1x/xwayland-satellite-for-aniri — KGSL modifier 归一化的参考实现
   （其 `0x4fa→QCOM_COMPRESSED` 为高通专有，本文未直接采用映射值，只借鉴机制）
 - Alhkxsj/mesa `docs/panvk-kbase/ARCHITECTURE.md` — raw DRI3 模式说明
+- termux/termux-x11 的 Lorie DDX — 无 DRM 的 DRI3 的原始参考实现
