@@ -293,9 +293,51 @@ step_mesa() {
     step_begin 'mesa-kbase: dependencies'
     mesa_deps
     step_end
-    step_begin 'mesa-kbase: build + install (PanVK kbase Mesa into /usr)'
-    run_logged mesa sudo env JOBS="$JOBS" bash "$ROOT/producers/mesa-kbase/build.sh" --install
+    if [[ $PKG == pacman ]]; then
+        # Install through the pacman package, not meson install: the
+        # package declares provides/conflicts on mesa, so pacman knows
+        # the fork replaces the stock Mesa and other packages that
+        # depend on 'mesa' (the compositor packages do) resolve.
+        step_begin 'mesa-kbase: build + package + install (registers as the system Mesa)'
+        if [[ $DRY_RUN == 1 ]]; then
+            run_logged mesa env -C "$ROOT/producers/mesa-kbase" bash ./build.sh --package arch
+        else
+            run_logged mesa sudo env -C "$ROOT/producers/mesa-kbase" JOBS="$JOBS" bash ./build.sh --package arch
+            local pkg f
+            pkg=
+            for f in "$ROOT"/producers/mesa-kbase/mesa-panvk-kbase-*-1-*.pkg.tar.zst; do
+                if [[ -e $f && ( -z $pkg || $f -nt $pkg ) ]]; then
+                    pkg=$f
+                fi
+            done
+            [[ -n $pkg ]] || die 'mesa-kbase Arch package not found after --package'
+            pacman_install_local "$pkg" '/usr/*'
+        fi
+    else
+        step_begin 'mesa-kbase: build + install (PanVK kbase Mesa into /usr)'
+        run_logged mesa sudo env JOBS="$JOBS" bash "$ROOT/producers/mesa-kbase/build.sh" --install
+    fi
     step_end
+}
+
+# pacman_install_local <pkg> [overwrite-glob] - install an unsigned
+# local package through a throwaway config copy (LocalFileSigLevel),
+# the same approach as producers/xwayland-kbase/build.sh. The optional
+# overwrite glob lets the package take over files an earlier unmanaged
+# (meson) install of the same software left in /usr.
+pacman_install_local() {
+    local pkg=$1 glob=${2:-} cfg rc=0
+    cfg=$(mktemp)
+    cp /etc/pacman.conf "$cfg"
+    sed -i 's/^#\?LocalFileSigLevel.*/LocalFileSigLevel = Optional/' "$cfg"
+    grep -q '^LocalFileSigLevel' "$cfg" ||
+        printf '\n[options]\nLocalFileSigLevel = Optional\n' >>"$cfg"
+    local -a cmd=(sudo pacman --config "$cfg" -U --noconfirm)
+    [[ -n $glob ]] && cmd+=(--overwrite "$glob")
+    cmd+=("$pkg")
+    "${cmd[@]}" || rc=$?
+    rm -f "$cfg"
+    return $rc
 }
 
 step_xwayland() {
@@ -314,7 +356,17 @@ step_xwayland() {
 
 step_compositor() {
     step_begin "$COMPOSITOR ($DISTRO_VARIANT): build + install (its build.sh installs its own dependencies)"
-    run_logged compositor env ANLAND_INSTALL=1 JOBS="$JOBS" \
+    local -a envs=(ANLAND_INSTALL=1 JOBS="$JOBS")
+    # The niri Arch flow also builds its own patched Xwayland package;
+    # when xwayland-kbase is being installed it is the newer backend,
+    # so skip the duplicate build (the stock xorg-xwayland package
+    # then satisfies the niri package's dependency and stays as a
+    # PATH-shadowed fallback).
+    if [[ $PKG == pacman && $COMPOSITOR == niri ]] && ! skipped xwayland; then
+        envs+=(BUILD_XWAYLAND=0)
+        log 'niri: BUILD_XWAYLAND=0 (xwayland-kbase provides the patched Xwayland)'
+    fi
+    run_logged compositor env "${envs[@]}" \
         bash "$ROOT/producers/$COMPOSITOR/$DISTRO_VARIANT/build.sh"
     step_end
 }
