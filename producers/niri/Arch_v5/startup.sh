@@ -15,6 +15,16 @@ command -v xwayland-satellite >/dev/null 2>&1 || {
     echo 'Missing xwayland-satellite; install the xwayland-satellite package for X11 integration.' >&2
     exit 1
 }
+# Prefer the xwayland-kbase launcher when it is installed: satellite
+# resolves Xwayland through PATH, and neither a systemd unit nor a
+# non-login shell sees the /etc/profile.d PATH prepend, so do it here
+# where every launch path converges.
+if [[ -x /usr/lib/anland/xwayland-kbase/bin/Xwayland ]]; then
+    case \":$PATH:\" in
+        *:/usr/lib/anland/xwayland-kbase/bin:*) ;;
+        *) export PATH=\"/usr/lib/anland/xwayland-kbase/bin:$PATH\" ;;
+    esac
+fi
 # Select the Anland backend explicitly; do not rely on a login-shell variable.
 # An inherited DISPLAY/WAYLAND_DISPLAY makes niri treat itself as nested and
 # take the winit backend, which then fails to open the X11 display.
