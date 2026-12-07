@@ -150,21 +150,52 @@ check_deps() {
     log "tools ok (libdir=$libdir, arch=$pkg_arch, jobs=$JOBS)"
 }
 
+# git_retry — run a git transfer a few times before giving up. The
+# device reaches the network through the phone VPN tunnel, which cuts
+# long pack streams mid-transfer; a single attempt is not reliable.
+git_retry() {
+    local n
+    for n in 1 2 3; do
+        if "$@"; then
+            return 0
+        fi
+        log "git attempt $n/3 failed; retrying in 5s: $*"
+        sleep 5
+    done
+    return 1
+}
+
+# clone_src — clone $REPO into $SRC, retrying through the flaky VPN
+# tunnel. A failed clone leaves a partial directory behind, so each
+# attempt starts from a clean $SRC.
+clone_src() {
+    local n
+    for n in 1 2 3; do
+        rm -rf -- "$SRC"
+        if git clone --depth 1 "$@" "$REPO" "$SRC"; then
+            return 0
+        fi
+        log "clone attempt $n/3 failed; retrying in 5s"
+        sleep 5
+    done
+    return 1
+}
+
 fetch_source() {
     if [[ ! -d $SRC/.git ]]; then
         if [[ $REF =~ ^[0-9a-f]{40}$ ]]; then
             # --branch cannot name a bare commit: clone shallow, then
             # fetch and check out the pinned commit.
             log "cloning $REPO into $SRC (pinned commit $REF)"
-            git clone --depth 1 "$REPO" "$SRC" ||
+            clone_src ||
                 die 'clone failed; check --repo/--ref'
-            git -C "$SRC" fetch --depth 1 origin "$REF" ||
+            git_retry git -C "$SRC" fetch --depth 1 origin "$REF" ||
                 die 'fetch of the pinned commit failed'
             git -C "$SRC" checkout -q FETCH_HEAD ||
                 die 'checkout of the pinned commit failed'
         else
             log "cloning $REPO ($REF) into $SRC"
-            git clone --depth 1 --branch "$REF" "$REPO" "$SRC" ||
+            clone_src --branch "$REF" ||
                 die 'clone failed; check --repo/--ref'
         fi
     else
@@ -175,7 +206,7 @@ fetch_source() {
             git -C "$SRC" remote set-url origin "$REPO"
         fi
         log "updating $SRC to $REF"
-        git -C "$SRC" fetch --depth 1 origin "$REF" || die 'fetch failed'
+        git_retry git -C "$SRC" fetch --depth 1 origin "$REF" || die 'fetch failed'
         git -C "$SRC" checkout -q FETCH_HEAD || die 'checkout failed'
     fi
     [[ -f $SRC/meson.build ]] || die "not a Mesa tree: $SRC"
