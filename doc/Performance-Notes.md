@@ -84,16 +84,38 @@ anland 不用 KMS（走 Android Surface）。**对 PanVK 无用。**
 实际只降 40%，说明**有相当部分是与分辨率无关的固定开销**（Zink 翻译、CPU）。
 所以呈现/填充只是部分因素，不是全部。
 
-## 唯一还有实质收益的方向：呈现 copy → GPU blit
+## 呈现 copy → GPU blit：实测更慢，否决
 
-copy 路径每帧 `mmap` + CPU 读全屏（3000×2120×4 ≈ 25 MB）交给合成器。改成
-在 xwayland-kbase 里用 EGL/GL 把 dma-buf blit 到第二个 buffer、CPU 不参与，
-对 1080p/全屏有 20-30% 潜力。需要改 `xwayland-dmabuf-pixmap.c` 的 present
-实现（DRI3 present + EGL blit + fence），工作量中等。
+曾判断把 copy 路径的 CPU memcpy 换成 GPU glBlitFramebuffer 能提 20-30%。
+**实测否决**。`tests/blit-bench.c`（xwayland-kbase `perf/blit-bench` 分支）
+用 surfaceless EGL + Zink，把两个 dma-buf 导入 EGLImage 后 `glBlitFramebuffer`，
+和 CPU memcpy 对比：
 
-**但要先确认瓶颈占比**：如果主要卡在 Zink 翻译（CPU 端），呈现优化的收益会
-被稀释。可以先做个粗测——同一场景比较 copy 路径和「完全不经呈现」的渲染
-耗时差，判断呈现占比。
+| 尺寸 | CPU memcpy | GPU blit |
+|---|---|---|
+| 800×600 (1.83 MB) | 0.072 ms（25.0 GB/s） | 0.238 ms（7.5 GB/s） |
+| 1280×720 (3.52 MB) | 0.142 ms（24.2 GB/s） | 0.322 ms（10.7 GB/s） |
+| 1920×1080 (7.91 MB) | 0.442 ms（17.5 GB/s） | 0.601 ms（12.8 GB/s） |
+| 2560×1440 (14.06 MB) | 0.758 ms（18.1 GB/s） | 1.168 ms（11.8 GB/s） |
+| 3000×2120 (24.26 MB) | 1.441 ms（16.4 GB/s） | 1.543 ms（15.4 GB/s） |
+
+memcpy 全面更快，小尺寸快 3 倍，大尺寸勉强追近但从不超越。原因：Zink 是
+GL-on-Vulkan，`glBlitFramebuffer` 要过 GL→Vulkan→PanVK 一整条管线，加上
+GPU 管线启动/同步开销，比纯 DDR memcpy（16-25 GB/s）慢。
+
+→ **呈现优化这条路封死**。copy 路径的 memcpy 已经是这台设备上最快的搬运方式。
+
+## 那 termux-x11 14794 vs anland 4500 的差距到底在哪
+
+memcpy 800×600 只 0.072 ms，而 anland 同尺寸帧时间约 0.18 ms（5500 FPS），
+termux 约 0.05 ms（2 万 FPS）。差距主要是**架构性的**，不是 memcpy：
+
+- **niri 整屏合成**：termux 的 X server 直接把窗口贴 Surface，anland 要多一次
+  全屏合成
+- **satellite 转发 + daemon/consumer 传输**：多进程、多一次 socket 传 dmabuf
+- Xwayland 本身比原生 X server 多一层
+
+这些都是 Wayland 合成架构的固有成本，不是软件调参或局部补丁能消除的。
 
 ## 不要重复试的清单
 
@@ -105,3 +127,4 @@ copy 路径每帧 `mmap` + CPU 读全屏（3000×2120×4 ≈ 25 MB）交给合�
 | mknod card0 做 DRM | primary node，无 render，Mesa 不用 |
 | `--off-screen` 比分数 | off-screen 路径本身异常，数据不可比 |
 | 调 Mesa 编译选项 | 已 `-O3 + b_ndebug=true`，没空间 |
+| 呈现 copy → GPU blit | 实测 blit 比 memcpy 慢（见上），已否决 |
