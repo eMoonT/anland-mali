@@ -542,6 +542,37 @@ install_chromium_flags() {
     fi
 }
 
+verify_install() {
+    # The installer must never report success while the core pieces
+    # are missing. A first run can silently leave nothing installed
+    # (the mesa source fetch through the phone VPN tunnel is flaky,
+    # and the long build can be interrupted), and the missing ICD /
+    # Xwayland only shows up later. Check the files the stack needs
+    # and fail loudly here instead of printing a success summary.
+    local -a missing=()
+    if ! skipped mesa; then
+        local icd_found=0 f
+        for f in /usr/share/vulkan/icd.d/panfrost_kbase_icd.*.json; do
+            [[ -e $f ]] && icd_found=1
+        done
+        [[ $icd_found == 1 ]] ||
+            missing+=('mesa-kbase ICD (/usr/share/vulkan/icd.d/panfrost_kbase_icd.*.json)')
+    fi
+    if ! skipped xwayland; then
+        [[ -x /usr/lib/anland/xwayland-kbase/bin/Xwayland ]] ||
+            missing+=('xwayland-kbase launcher (/usr/lib/anland/xwayland-kbase/bin/Xwayland)')
+        [[ -x /usr/local/bin/Xwayland ]] ||
+            missing+=('Xwayland wrapper (/usr/local/bin/Xwayland)')
+    fi
+    if [[ ${#missing[@]} -gt 0 ]]; then
+        printf 'anland-install: ERROR: installation incomplete — missing:\n' >&2
+        printf '  - %s\n' "${missing[@]}" >&2
+        printf 'anland-install: check the step logs under %s and rerun install.sh\n' "$LOGDIR" >&2
+        exit 1
+    fi
+    log 'verified: mesa-kbase ICD and xwayland-kbase launcher present'
+}
+
 print_summary() {
     printf '\n===== summary =====\n'
     printf 'distribution : %s (%s)\n' "${PRETTY_NAME:-$DISTRO_ID}" "$DISTRO_VARIANT"
@@ -613,6 +644,7 @@ main() {
     if [[ $WITH_EXTRAS == 1 ]] && ! skipped extras; then
         step_extras
     fi
+    verify_install
     print_summary
 }
 
