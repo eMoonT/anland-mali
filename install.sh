@@ -262,19 +262,6 @@ xwayland_deps() {
     esac
 }
 
-# install_terminal_fonts — a monospace font for alacritty. A base
-# Arch/Debian container ships no monospace font, so alacritty exits
-# with Font(FontNotFound("monospace")) even once the GPU stack works
-# (seen 2026-12-07: GPU passed, alacritty died on the font; fixed on
-# the spot with ttf-dejavu). Install it here so a fresh install does
-# not hit the same failure.
-install_terminal_fonts() {
-    case $PKG in
-        apt) pkg_install fonts-dejavu-core ;;
-        pacman) pkg_install ttf-dejavu ;;
-    esac
-}
-
 # ---------------------------------------------------------------- steps
 
 STEP_NO=0
@@ -341,6 +328,12 @@ step_mesa() {
                     log 'warning: stock mesa removal failed; continuing'
             fi
             pacman_install_local "$pkg" '/usr/*'
+            # The unsigned package must actually be installed: a
+            # signature failure here used to slip through and only
+            # surface later as a missing ICD. Fail loudly at the step
+            # that owns it instead of carrying on.
+            pacman -Q mesa-panvk-kbase >/dev/null 2>&1 ||
+                die 'mesa-kbase package did not install; check the pacman output above'
         fi
     else
         step_begin 'mesa-kbase: build + install (PanVK kbase Mesa into /usr)'
@@ -358,9 +351,18 @@ pacman_install_local() {
     local pkg=$1 glob=${2:-} cfg rc=0
     cfg=$(mktemp)
     cp /etc/pacman.conf "$cfg"
-    sed -i 's/^#\?LocalFileSigLevel.*/LocalFileSigLevel = Optional/' "$cfg"
-    grep -q '^LocalFileSigLevel' "$cfg" ||
-        printf '\n[options]\nLocalFileSigLevel = Optional\n' >>"$cfg"
+    # Match the setting however it is written (commented, spaced, or
+    # indented). The old pattern only matched a line starting with an
+    # optional '#' directly followed by the name, so on a pacman.conf
+    # that writes it as '# LocalFileSigLevel = ...' the replacement
+    # silently did nothing, the appended second [options] section was
+    # not honoured, and the unsigned package failed the signature
+    # check while the installer carried on. If the setting is absent
+    # entirely, insert it under the existing [options] header instead
+    # of appending a duplicate section.
+    sed -i 's/^[[:space:]#]*LocalFileSigLevel.*/LocalFileSigLevel = Optional/' "$cfg"
+    grep -q '^LocalFileSigLevel = Optional' "$cfg" ||
+        sed -i '/^\[options\]/a LocalFileSigLevel = Optional' "$cfg"
     local -a cmd=(sudo pacman --config "$cfg" -U --noconfirm)
     [[ -n $glob ]] && cmd+=(--overwrite "$glob")
     cmd+=("$pkg")
@@ -439,7 +441,6 @@ GPU_GROUP=
 
 step_system() {
     step_begin 'system setup: GPU group, environment file'
-    install_terminal_fonts
     if [[ -e /dev/mali0 ]]; then
         GPU_GROUP=$(stat -c %G /dev/mali0)
         if [[ $GPU_GROUP != root ]]; then
@@ -577,10 +578,6 @@ verify_install() {
             missing+=('xwayland-kbase launcher (/usr/lib/anland/xwayland-kbase/bin/Xwayland)')
         [[ -x /usr/local/bin/Xwayland ]] ||
             missing+=('Xwayland wrapper (/usr/local/bin/Xwayland)')
-    fi
-    if ! skipped compositor && command -v fc-match >/dev/null 2>&1; then
-        fc-match monospace >/dev/null 2>&1 ||
-            missing+=('monospace font for alacritty (Arch: ttf-dejavu, Debian: fonts-dejavu-core)')
     fi
     if [[ ${#missing[@]} -gt 0 ]]; then
         printf 'anland-install: ERROR: installation incomplete — missing:\n' >&2
