@@ -557,6 +557,37 @@ install_chromium_flags() {
     fi
 }
 
+ensure_fork_mesa() {
+    # On pacman, a later step can pull the stock mesa package back in
+    # to satisfy a 'mesa' dependency (the compositor build does this
+    # through makepkg -s), and installing stock mesa conflicts with
+    # and removes the fork. If the fork is gone by now, remove the
+    # stock package and reinstall the fork package the mesa step
+    # already built, so the fork is the final state.
+    [[ $PKG == pacman ]] || return 0
+    skipped mesa && return 0
+    pacman -Q mesa-panvk-kbase >/dev/null 2>&1 && return 0
+    local pkg f
+    pkg=
+    for f in "$ROOT"/producers/mesa-kbase/mesa-panvk-kbase-*-1-*.pkg.tar.zst; do
+        if [[ -e $f && ( -z $pkg || $f -nt $pkg ) ]]; then
+            pkg=$f
+        fi
+    done
+    if [[ -z $pkg ]]; then
+        log 'warning: mesa-panvk-kbase is not installed and no package file was found to reinstall it'
+        return 0
+    fi
+    log 'mesa-panvk-kbase is missing after the later steps; reinstalling the fork'
+    if pacman -Qq | grep -qx mesa; then
+        sudo pacman -Rdd --noconfirm mesa ||
+            log 'warning: stock mesa removal failed; continuing'
+    fi
+    pacman_install_local "$pkg" '/usr/*'
+    pacman -Q mesa-panvk-kbase >/dev/null 2>&1 ||
+        die 'mesa-kbase package still did not install after reinstall'
+}
+
 verify_install() {
     # The installer must never report success while the core pieces
     # are missing. A first run can silently leave nothing installed
@@ -659,6 +690,7 @@ main() {
     if [[ $WITH_EXTRAS == 1 ]] && ! skipped extras; then
         step_extras
     fi
+    ensure_fork_mesa
     verify_install
     print_summary
 }
