@@ -133,3 +133,65 @@ sudo install -Dm755 /path/to/orig/xwayland-satellite /usr/bin/xwayland-satellite
   然后 `journalctl -u anland-niri@<user> -f`。
 - `XWL_DMABUF_DEBUG=1` 打开 xwayland-kbase 自己的日志，能看它通告的
   modifier 和有没有 mmap 成功，和 satellite 的日志对照看最清楚。
+
+## 8. 真机结果（2026-12-07，天玑 9400+ / Mali-G925 / niri）
+
+### 8.1 黑屏根因：satellite 用错 Xwayland 二进制
+
+阶段 A 之前遇到 glmark2 黑屏、`Could not initialize canvas`。根因不是后端，是
+**xwayland-satellite 没有执行到 xwayland-kbase 的 launcher**：
+
+- satellite 用 `Command::new("Xwayland")`（`src/lib.rs:87`）走 PATH 找二进制
+- niri 和 satellite 进程的 PATH 里，launcher 目录确实排在最前
+  （`/usr/lib/anland/xwayland-kbase/bin:...`），launcher 也可执行
+- 但 `/proc/<Xwayland pd>/exe` 始终指向 `/usr/bin/Xwayland`（系统原版，无
+  passthrough），`drmGetDevices2` 找不到 render node，glamor 回退 sw，X11 黑窗
+
+把 `/usr/bin/Xwayland` 移开再触发，Xwayland 直接起不来——证实 satellite 实际
+执行的就是 `/usr/bin/Xwayland`，PATH 前置对它无效。
+
+**可靠修法**：把 wrapper 放到 `/usr/bin/Xwayland` 位置，用绝对路径调用
+`Xwayland.bin`，不依赖 `$0`：
+
+```sh
+sudo mv /usr/bin/Xwayland /usr/bin/Xwayland.stock
+sudo tee /usr/bin/Xwayland >/dev/null <<'EOF'
+#!/bin/bash
+export LD_LIBRARY_PATH="/usr/lib/anland/xwayland-kbase/deps/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export XWL_DMABUF_PASSTHROUGH=1
+export XWL_KBASE_DEVICE="${XWL_KBASE_DEVICE:-${PANVK_KBASE_DEVICE:-/dev/mali0}}"
+[ -z "${XWL_KBASE_ALLOW_FLIP:-}" ] && export XWL_KBASE_NO_FLIP=1
+unset DISPLAY
+export NODEVICE_SELECT=1
+exec -a Xwayland /usr/lib/anland/xwayland-kbase/Xwayland.bin "$@"
+EOF
+sudo chmod 755 /usr/bin/Xwayland
+```
+
+修好后日志出现 `xwayland-kbase: DRI3 dma-buf passthrough enabled (device
+/dev/mali0)`，`/proc/<pd>/exe -> .../Xwayland.bin`，glmark2 出画。
+
+### 8.2 flip 测试结论：不开 flip，保持 copy
+
+RUST_LOG=trace 全局下用诊断补丁版 satellite 实测：
+
+| 路径 | glmark2 | 拒绝 | 释放 |
+|---|---|---|---|
+| copy（默认） | **6494** | 0 | 0 |
+| flip（`XWL_KBASE_ALLOW_FLIP=1`） | 4021 / 4140 | 0 | **0** |
+
+- niri **接受**了 dmabuf（拒绝 0），但**从不回 `wl_buffer.release`**（释放 0）
+- flip 比 copy **慢约 38%**：省下的那次 memcpy 被 flip 的 fence 等待吃掉
+- glmark2 没冻死只是因为 swapchain 缓冲够多撑住了 10 秒，长时间或缓冲少的
+  应用会饿死
+
+结论：**默认保持 `XWL_KBASE_NO_FLIP=1`（copy 路径）**。要优化就别走 flip，而是
+考虑在 present copy 时用 GPU blit 代替 CPU memcpy，那需要改 xwayland-kbase 的
+present 实现。
+
+### 8.3 日志级别注意
+
+- 补丁里 `rejected` 是 `error!`、`forwarding wl_buffer.release` 是 `trace!`
+- `RUST_LOG=xwayland_satellite=trace` 这种「只指定 target」的写法实测**不生效**
+  （env_logger 提示 target 未匹配，日志被整体关掉，得到假的 0）
+- 用 `RUST_LOG=trace` 全局才能可靠看到，或 `RUST_LOG=warn,xwayland_satellite=trace`
