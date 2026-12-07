@@ -262,7 +262,9 @@ main() {
     local -a checksum_files=("${DEB##*/}")
     for name in "${xwayland_debs[@]}"; do checksum_files+=("${name##*/}"); done
     (cd "$PACKAGES" && sha256sum "${checksum_files[@]}" | tee SHA256SUMS) || die 'cannot write package checksums'
-    if [ "${ANLAND_INSTALL:-0}" = 1 ]; then run $SUDO dpkg -i "$DEB" "${xwayland_debs[@]}"; fi
+    # apt-get resolves the packages' runtime dependencies; plain dpkg -i
+    # leaves them unconfigured when a library is missing.
+    if [ "${ANLAND_INSTALL:-0}" = 1 ]; then run $SUDO apt-get install -y "$DEB" "${xwayland_debs[@]}"; fi
     log "Done. Packages: $PACKAGES (Mango + Xwayland)"
 }
 main "$@"
