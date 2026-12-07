@@ -104,6 +104,17 @@ export DENIAL_ANLAND_DESKTOP=$full
 [[ $full == 1 ]] || args+=(--no-polkit-agent)
 xwayland=${DENIAL_ANLAND_XWAYLAND:-$full}
 [[ $xwayland == 0 || $xwayland == 1 ]] || fail 'DENIAL_ANLAND_XWAYLAND must be 0 or 1.'
+# Prefer the xwayland-kbase launcher when it is installed: the session
+# resolves Xwayland through PATH, and a plain install leaves the stock
+# /usr/bin/Xwayland first. Do it here, where the launch converges,
+# instead of replacing the distro-owned binary (a package upgrade
+# would silently restore the stock one).
+if [[ -x /usr/lib/anland/xwayland-kbase/bin/Xwayland ]]; then
+    case ":$PATH:" in
+        *:/usr/lib/anland/xwayland-kbase/bin:*) ;;
+        *) export PATH="/usr/lib/anland/xwayland-kbase/bin:$PATH" ;;
+    esac
+fi
 if [[ $xwayland == 1 ]]; then
     command -v Xwayland >/dev/null || fail 'Install xorg-xwayland or set DENIAL_ANLAND_XWAYLAND=0.'
     export XWAYLAND_GBM_DEVICE="${XWAYLAND_GBM_DEVICE:-$render}"
