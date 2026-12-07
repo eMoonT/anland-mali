@@ -133,6 +133,10 @@ check_deps() {
         printf 'missing: python modules mako and yaml (python-mako / python-yaml)\n' >&2
         missing=1
     }
+    pkg-config --exists SPIRV-Tools 2>/dev/null || {
+        printf 'missing: SPIRV-Tools (Debian: spirv-tools, Arch: spirv-tools)\n' >&2
+        missing=1
+    }
     [[ -e /dev/mali0 ]] || log 'warning: /dev/mali0 absent; the build itself still works'
     [[ $missing == 0 ]] || die 'install the missing build dependencies first'
     log "tools ok (libdir=$libdir, arch=$pkg_arch, jobs=$JOBS)"
