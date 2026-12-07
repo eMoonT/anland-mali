@@ -424,6 +424,7 @@ write_env_file() {
     log "environment file: $file"
     if [[ $DRY_RUN == 1 ]]; then
         printf '+ write %s\n' "$file"
+        printf '+ source %s from ~/.bashrc\n' "$file"
         return 0
     fi
     local xwl_path=
@@ -441,6 +442,19 @@ export PANVK_KBASE_DRI3=raw
 export PANVK_KBASE_WSI_NATIVE=1
 $xwl_path
 EOF
+    # /etc/profile.d is only read by login shells, and the container's
+    # terminal starts non-login interactive shells, so the variables
+    # never arrived there. Source the same file from ~/.bashrc so new
+    # interactive shells get them too (idempotent; the profile file
+    # stays the single source of truth).
+    local marker='# anland-kbase: apply the GPU environment in non-login shells too'
+    if ! grep -qxF "$marker" "$HOME/.bashrc" 2>/dev/null; then
+        {
+            printf '\n%s\n' "$marker"
+            printf '%s\n' '[[ -r /etc/profile.d/anland-kbase.sh ]] && . /etc/profile.d/anland-kbase.sh'
+        } >> "$HOME/.bashrc"
+        log "sourced $file from ~/.bashrc (non-login shells)"
+    fi
 }
 
 step_extras() {
@@ -503,8 +517,9 @@ print_summary() {
     if [[ -e /dev/mali0 ]]; then
         cat <<'EOF'
 
-Environment for the GPU stack (also in /etc/profile.d/anland-kbase.sh
-for login shells — export them by hand in non-login shells):
+Environment for the GPU stack (in /etc/profile.d/anland-kbase.sh,
+sourced by login shells and from ~/.bashrc for interactive shells;
+in this shell, run: . /etc/profile.d/anland-kbase.sh):
   export PANVK_KBASE_DEVICE=/dev/mali0
   export PAN_KMOD_RESTRICT_TO_BACKENDS=kbase
   export PANVK_KBASE_DRI3=raw
