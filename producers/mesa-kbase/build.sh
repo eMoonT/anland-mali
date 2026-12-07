@@ -123,7 +123,7 @@ esac
 
 check_deps() {
     local missing=0 t
-    for t in git meson ninja python3 pkg-config byacc; do
+    for t in git meson ninja python3 pkg-config byacc flex; do
         command -v "$t" >/dev/null 2>&1 || {
             printf 'missing: %s\n' "$t" >&2
             missing=1
