@@ -141,6 +141,10 @@ check_deps() {
         printf 'missing: wayland-egl-backend (Debian: libwayland-egl-backend-dev; Arch: ships in the mesa package)\n' >&2
         missing=1
     }
+    pkg-config --exists x11-xcb 2>/dev/null || {
+        printf 'missing: x11-xcb (Debian: libx11-xcb-dev; Arch: libx11; Fedora: libX11-devel)\n' >&2
+        missing=1
+    }
     [[ -e /dev/mali0 ]] || log 'warning: /dev/mali0 absent; the build itself still works'
     [[ $missing == 0 ]] || die 'install the missing build dependencies first'
     log "tools ok (libdir=$libdir, arch=$pkg_arch, jobs=$JOBS)"
