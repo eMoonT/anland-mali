@@ -208,7 +208,7 @@ mesa_deps() {
                 libwayland-egl-backend-dev wayland-protocols libdrm-dev libxkbcommon-dev
                 libxcb1-dev libxcb-dri3-dev libxcb-present-dev
                 libxcb-xfixes0-dev libxcb-shm0-dev libxcb-sync-dev
-                libx11-dev libxext-dev libxfixes-dev libxshmfence-dev
+                libx11-dev libx11-xcb-dev libxext-dev libxfixes-dev libxshmfence-dev
                 libxrandr-dev libexpat1-dev zlib1g-dev libzstd-dev
                 libelf-dev spirv-tools byacc flex)
             # SPIRV-Tools.pc comes from the spirv-tools package; meson
@@ -237,7 +237,7 @@ mesa_deps() {
         dnf)
             pkg_install meson ninja pkgconf git python3-mako python3-pyyaml \
                 llvm-devel clang-devel wayland-devel libdrm-devel \
-                libxkbcommon-devel byacc flex
+                libxkbcommon-devel libX11-devel byacc flex
             ;;
     esac
 }
