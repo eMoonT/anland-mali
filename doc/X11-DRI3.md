@@ -182,8 +182,25 @@ ANLAND_X11_DRI3=off   # 未安装，X11 走软件渲染
 禁用 GPU。定位在 mesa-kbase fork 的 X11 WSI 层（多表面 + 交换链 churn），不是
 直通后端的缺陷。FauxVkDB 的实测数据可以佐证：PanVK 的 `core.wsi.present_wait`
 检查结果是 **fail**（扩展宣告了但不工作），而 Chromium 的 X11 WSI 依赖 present
-fence 语义。可用姿势是 Chromium 走 Wayland + ANGLE Vulkan
-（`--ozone-platform=wayland --use-angle=vulkan`）。
+fence 语义。
+
+**可用姿势**：Chromium 走 Wayland + ANGLE Vulkan，用
+`producers/common/startup/chrome-wayland.sh --use-angle=vulkan`。真机
+`chrome://gpu` 实测：
+
+| 项 | 结果 |
+|---|---|
+| GL_RENDERER | `ANGLE (ARM, Vulkan 1.4.0 (Mali-G925-Immortalis MC12), panvk-26.2.99)` |
+| Canvas | Hardware accelerated |
+| Rasterization | Hardware accelerated on all pages |
+| Video Decode | Hardware accelerated |
+| WebGL / WebGPU | Hardware accelerated（reduced performance） |
+| **Compositing** | **Software only** |
+
+Compositing 是唯一没加速的一项，原因见 `Direct Rendering Display
+Compositor: Disabled`——Chrome 的直接合成需要 DRM render node，本平台没有。
+试过 `--ignore-gpu-blocklist --enable-features=SkiaGraphite` 无效，属无 render
+node 的硬限制。页面渲染、WebGL、视频解码都已经是 GPU，实用上够用。
 
 **Blender（X11-only 构建）**：能启动并渲染对话框，但完整启动被 PanVK 的
 `GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS = 0` 挡住（Mali 分块架构限制），属驱动层，
