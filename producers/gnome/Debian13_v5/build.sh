@@ -112,8 +112,11 @@ build_pkg() {
     [ -n "$debs" ] || die "no .deb produced for $src"
     printf '%s\n' "$debs"
     # shellcheck disable=SC2086
-    $SUDO dpkg --force-confdef --force-confold -i $debs \
-        || die "dpkg -i for $src failed"
+    # apt-get resolves the packages' runtime dependencies; plain dpkg -i
+    # leaves them unconfigured when a library is missing. The
+    # --force-confdef/--force-confold behaviour is kept via Dpkg options.
+    $SUDO apt-get -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install -y $debs \
+        || die "apt-get install for $src failed"
 }
 
 # ---------------------------------------------------------------------------
