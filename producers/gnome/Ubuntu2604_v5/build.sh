@@ -122,8 +122,11 @@ build_pkg() {
         files+=("$build_root/$deb")
     done <<< "$debs"
     printf '%s\n' "${files[@]}"
-    $SUDO dpkg --force-confdef --force-confold -i "${files[@]}" \
-        || die "dpkg -i for $src failed"
+    # apt-get resolves the packages' runtime dependencies; plain dpkg -i
+    # leaves them unconfigured when a library is missing. The
+    # --force-confdef/--force-confold behaviour is kept via Dpkg options.
+    $SUDO apt-get -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install -y "${files[@]}" \
+        || die "apt-get install for $src failed"
 }
 
 # ---------------------------------------------------------------------------
