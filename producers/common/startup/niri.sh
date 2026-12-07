@@ -10,6 +10,17 @@ case ${1:-} in
 esac
 [[ -x $BIN ]] || die "missing compositor: $BIN"
 command -v xwayland-satellite >/dev/null || die 'missing xwayland-satellite'
+# Prefer the xwayland-kbase launcher when it is installed: the session
+# resolves Xwayland through PATH, and a plain install leaves the stock
+# /usr/bin/Xwayland first. Do it here, where the launch converges,
+# instead of replacing the distro-owned binary (a package upgrade
+# would silently restore the stock one).
+if [[ -x /usr/lib/anland/xwayland-kbase/bin/Xwayland ]]; then
+    case ":$PATH:" in
+        *:/usr/lib/anland/xwayland-kbase/bin:*) ;;
+        *) export PATH="/usr/lib/anland/xwayland-kbase/bin:$PATH" ;;
+    esac
+fi
 # An inherited DISPLAY/WAYLAND_DISPLAY makes niri treat itself as nested and
 # take the winit backend, which then fails to open the X11 display.
 unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET
