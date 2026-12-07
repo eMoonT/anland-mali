@@ -247,7 +247,9 @@ package_all() {
         run "$runtime/desktop/native/denial-plugins" --help
     fi
     record_package_outputs
-    if [[ $ANLAND_INSTALL == 1 ]]; then run sudo dpkg -i "${packages[@]}"; fi
+    # apt-get resolves the packages' runtime dependencies; plain dpkg -i
+    # leaves them unconfigured when a library is missing.
+    if [[ $ANLAND_INSTALL == 1 ]]; then run sudo apt-get install -y "${packages[@]}"; fi
     log "Done. Debian .debs: $ARTIFACTS_DIR; no graphical test"
 }
 build_deps=(build-essential cmake meson ninja-build pkgconf ccache python3 curl ca-certificates git dpkg-dev debhelper fakeroot quilt patch xz-utils unzip zip file binutils libpipewire-0.3-dev rustup clang lld llvm jq gnupg dbus libpulse-dev libegl-dev libgles-dev libgbm-dev libdrm-dev libinput-dev libseat-dev libxkbcommon-dev libwayland-dev libudev-dev libpam0g-dev libfontconfig-dev libfreetype-dev libglib2.0-dev libunwind-dev libffi-dev zlib1g-dev libvulkan-dev xkb-data wayland-protocols)
