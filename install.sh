@@ -262,6 +262,19 @@ xwayland_deps() {
     esac
 }
 
+# install_terminal_fonts — a monospace font for alacritty. A base
+# Arch/Debian container ships no monospace font, so alacritty exits
+# with Font(FontNotFound("monospace")) even once the GPU stack works
+# (seen 2026-12-07: GPU passed, alacritty died on the font; fixed on
+# the spot with ttf-dejavu). Install it here so a fresh install does
+# not hit the same failure.
+install_terminal_fonts() {
+    case $PKG in
+        apt) pkg_install fonts-dejavu-core ;;
+        pacman) pkg_install ttf-dejavu ;;
+    esac
+}
+
 # ---------------------------------------------------------------- steps
 
 STEP_NO=0
@@ -426,6 +439,7 @@ GPU_GROUP=
 
 step_system() {
     step_begin 'system setup: GPU group, environment file'
+    install_terminal_fonts
     if [[ -e /dev/mali0 ]]; then
         GPU_GROUP=$(stat -c %G /dev/mali0)
         if [[ $GPU_GROUP != root ]]; then
@@ -563,6 +577,10 @@ verify_install() {
             missing+=('xwayland-kbase launcher (/usr/lib/anland/xwayland-kbase/bin/Xwayland)')
         [[ -x /usr/local/bin/Xwayland ]] ||
             missing+=('Xwayland wrapper (/usr/local/bin/Xwayland)')
+    fi
+    if ! skipped compositor && command -v fc-match >/dev/null 2>&1; then
+        fc-match monospace >/dev/null 2>&1 ||
+            missing+=('monospace font for alacritty (Arch: ttf-dejavu, Debian: fonts-dejavu-core)')
     fi
     if [[ ${#missing[@]} -gt 0 ]]; then
         printf 'anland-install: ERROR: installation incomplete — missing:\n' >&2
