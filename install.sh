@@ -205,7 +205,7 @@ mesa_deps() {
         apt)
             local -a pkgs=(meson ninja-build pkg-config git python3-mako
                 python3-yaml llvm-dev libclang-dev libwayland-dev
-                wayland-protocols libdrm-dev libxkbcommon-dev
+                libwayland-egl-backend-dev wayland-protocols libdrm-dev libxkbcommon-dev
                 libxcb1-dev libxcb-dri3-dev libxcb-present-dev
                 libxcb-xfixes0-dev libxcb-shm0-dev libxcb-sync-dev
                 libx11-dev libxext-dev libxfixes-dev libxshmfence-dev
