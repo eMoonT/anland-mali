@@ -12,6 +12,10 @@ StartLimitBurst=3
 [Service]
 Type=exec
 User=%i
+# The container's systemd carries a near-empty PATH; startup.sh also
+# normalises it, but declare the standard directories here as well so
+# ExecStartPre and the launcher never depend on inherited environment.
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # systemd only applies the user's primary group here; supplementary groups that
 # a container grants (the GPU node is usually group-owned, e.g.
 # crw-rw---- root droidspaces-gpu) are not picked up, and the compositor then
