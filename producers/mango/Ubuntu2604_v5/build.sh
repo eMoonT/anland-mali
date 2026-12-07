@@ -280,7 +280,9 @@ main() {
     package_deb
     build_xwayland
     run sha256sum "$DEB" "${xwayland_debs[@]}"
-    if [ "${ANLAND_INSTALL:-0}" = 1 ]; then run $SUDO dpkg -i "$DEB" "${xwayland_debs[@]}"; fi
+    # apt-get resolves the packages' runtime dependencies; plain dpkg -i
+    # leaves them unconfigured when a library is missing.
+    if [ "${ANLAND_INSTALL:-0}" = 1 ]; then run $SUDO apt-get install -y "$DEB" "${xwayland_debs[@]}"; fi
     log "Done. Packages: $PACKAGES (Mango + Xwayland)"
 }
 build_deps=(build-essential cmake meson ninja-build pkgconf ccache python3 curl ca-certificates git dpkg-dev debhelper fakeroot quilt patch xz-utils unzip zip file binutils libpipewire-0.3-dev libinput-dev libudev-dev libseat-dev libdisplay-info-dev libgbm-dev libegl-dev libgles-dev libvulkan-dev glslang-tools libpcre2-dev libcjson-dev libpango1.0-dev libpixman-1-dev libwayland-dev libdrm-dev libxkbcommon-dev libffi-dev libexpat1-dev libxml2-dev bison libxcb1-dev libxcb-render0-dev libxcb-randr0-dev libxcb-xfixes0-dev libxcb-icccm4-dev libxcb-composite0-dev libxcb-errors-dev libxcb-ewmh-dev libxcb-res0-dev libxcb-shape0-dev libxcb-shm0-dev xkb-data hwdata wayland-protocols patchelf xwayland)
