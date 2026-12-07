@@ -210,7 +210,7 @@ mesa_deps() {
                 libxcb-xfixes0-dev libxcb-shm0-dev libxcb-sync-dev
                 libx11-dev libxext-dev libxfixes-dev libxshmfence-dev
                 libxrandr-dev libexpat1-dev zlib1g-dev libzstd-dev
-                libelf-dev spirv-tools)
+                libelf-dev spirv-tools byacc)
             # SPIRV-Tools.pc comes from the spirv-tools package; meson
             # requires it and apt-get build-dep mesa does not guarantee it.
             # The SPIR-V translator dev package is versioned on Debian
@@ -232,12 +232,12 @@ mesa_deps() {
             pkg_install meson ninja pkgconf git python-mako python-yaml \
                 llvm clang spirv-llvm-translator wayland wayland-protocols \
                 libdrm libxkbcommon libxcb libx11 libxext libxfixes \
-                libxshmfence libxrandr expat zlib zstd libelf
+                libxshmfence libxrandr expat zlib zstd libelf byacc
             ;;
         dnf)
             pkg_install meson ninja pkgconf git python3-mako python3-pyyaml \
                 llvm-devel clang-devel wayland-devel libdrm-devel \
-                libxkbcommon-devel
+                libxkbcommon-devel byacc
             ;;
     esac
 }
