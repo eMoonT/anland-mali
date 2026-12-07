@@ -391,7 +391,9 @@ main() {
     if [ "${ANLAND_INSTALL:-0}" = 1 ]; then
         local -a debs=()
         for file in "${packages[@]}"; do debs+=("$ARTIFACTS/$file"); done
-        run $SUDO dpkg -i "${debs[@]}"
+        # apt-get resolves the packages' runtime dependencies; plain
+        # dpkg -i leaves them unconfigured when a library is missing.
+        run $SUDO apt-get install -y "${debs[@]}"
     fi
     log "Done. Packages: $ARTIFACTS"
 }
