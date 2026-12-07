@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 # Running this script IS the opt-in: never run it from build/package scripts.
 set -euo pipefail
+# The container's systemd runs with a near-empty PATH, so coreutils the
+# script relies on (dirname, id, sed) are not found under a unit while
+# they work fine in a login shell. Normalise PATH before anything else.
+if [[ ":$PATH:" != *":/usr/bin:"* ]]; then
+    export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin${PATH:+:$PATH}"
+fi
 SOCK="${ANLAND_SOCKET:-/run/display.sock}"
 [[ -S "$SOCK" ]] || { echo "Missing display socket: $SOCK" >&2; exit 1; }
 for process in niri niri-anland kwin_wayland Hyprland gnome-shell plasmashell startplasma-wayland; do
