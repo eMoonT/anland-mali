@@ -356,6 +356,40 @@ pacman_install_local() {
     return $rc
 }
 
+# install_xwayland_wrapper — expose the kbase Xwayland on the default
+# PATH so xwayland-satellite finds it. Satellite spawns Xwayland with
+# a plain PATH lookup (Command::new("Xwayland")), and niri spawns
+# satellite through systemd, so satellite gets systemd's default PATH,
+# not the PATH the compositor launchers prepend — the prepend in
+# startup.sh / niri.sh cannot reach it. /usr/local/bin precedes
+# /usr/bin in the default PATH, so a file there wins over the stock
+# Xwayland without touching any package-owned file.
+#
+# This must be a wrapper script, not a symlink: the kbase launcher
+# locates its own tree from dirname "$0", and through a symlink $0
+# resolves to /usr/local/bin, so it would look for Xwayland.bin under
+# /usr/local and fail. The wrapper execs the real launcher by its
+# absolute path, so $0 is the real path.
+install_xwayland_wrapper() {
+    local launcher=/usr/lib/anland/xwayland-kbase/bin/Xwayland
+    local wrapper=/usr/local/bin/Xwayland
+    if [[ ! -x $launcher ]]; then
+        log "xwayland-kbase launcher not found at $launcher; skipping the /usr/local/bin wrapper"
+        return 0
+    fi
+    if [[ $DRY_RUN == 1 ]]; then
+        printf '+ install Xwayland wrapper to %s (execs %s)\n' "$wrapper" "$launcher"
+        return 0
+    fi
+    # Remove any previous file or symlink first: tee follows symlinks,
+    # so writing over a stale symlink would corrupt the real launcher.
+    sudo rm -f "$wrapper"
+    printf '#!/bin/bash\nexec %s "$@"\n' "$launcher" |
+        sudo tee "$wrapper" >/dev/null
+    sudo chmod +x "$wrapper"
+    log "Xwayland wrapper installed to $wrapper (satellite picks the kbase backend through it)"
+}
+
 step_xwayland() {
     if [[ $XWAYLAND_MODE == build ]]; then
         step_begin 'xwayland-kbase: dependencies'
@@ -367,6 +401,7 @@ step_xwayland() {
         step_begin 'xwayland-kbase: download the release package + install'
         run_logged xwayland sudo bash "$ROOT/producers/xwayland-kbase/build.sh" --download
     fi
+    install_xwayland_wrapper
     step_end
 }
 
