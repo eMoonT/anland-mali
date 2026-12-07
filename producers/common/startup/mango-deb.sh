@@ -103,6 +103,17 @@ case "${MANGO_ANLAND_PANEL:-auto}" in
     0) ;;
     *) die 'MANGO_ANLAND_PANEL must be auto, 0 or 1' ;;
 esac
+# Prefer the xwayland-kbase launcher when it is installed: the session
+# resolves Xwayland through PATH, and a plain install leaves the stock
+# /usr/bin/Xwayland first. Do it here, where the launch converges,
+# instead of replacing the distro-owned binary (a package upgrade
+# would silently restore the stock one).
+if [[ -x /usr/lib/anland/xwayland-kbase/bin/Xwayland ]]; then
+    case ":$PATH:" in
+        *:/usr/lib/anland/xwayland-kbase/bin:*) ;;
+        *) export PATH="/usr/lib/anland/xwayland-kbase/bin:$PATH" ;;
+    esac
+fi
 unset DISPLAY WAYLAND_DISPLAY
 # Supervise the compositor instead of exec'ing it: the session lock then belongs
 # to this launcher, so panels, Xwayland and clients spawned by the compositor
