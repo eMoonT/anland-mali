@@ -210,7 +210,9 @@ mesa_deps() {
                 libxcb-xfixes0-dev libxcb-shm0-dev libxcb-sync-dev
                 libx11-dev libxext-dev libxfixes-dev libxshmfence-dev
                 libxrandr-dev libexpat1-dev zlib1g-dev libzstd-dev
-                libelf-dev)
+                libelf-dev spirv-tools)
+            # SPIRV-Tools.pc comes from the spirv-tools package; meson
+            # requires it and apt-get build-dep mesa does not guarantee it.
             # The SPIR-V translator dev package is versioned on Debian
             # (libllvmspirvlib-19-dev on 13); pick the newest offered.
             local spirv
