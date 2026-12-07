@@ -214,7 +214,9 @@ main() {
     if [[ $ANLAND_INSTALL == 1 ]]; then
         local -a files=()
         for package in "${packages[@]}"; do files+=("$ARTIFACTS_DIR/$package"); done
-        run sudo dpkg -i "${files[@]}"
+        # apt-get resolves the packages' runtime dependencies;
+        # plain dpkg -i leaves them unconfigured when a library is missing.
+        run sudo apt-get install -y "${files[@]}"
     fi
     log "Done. Ubuntu .debs: $ARTIFACTS_DIR; no graphical test"
 }
