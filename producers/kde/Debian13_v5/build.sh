@@ -118,7 +118,9 @@ build_pkg() {
     [ -n "$debs" ] || die "no .deb produced for $src"
     printf '%s\n' "$debs"
     # shellcheck disable=SC2086
-    $SUDO dpkg -i $debs || die "dpkg -i for $src failed"
+    # apt-get resolves the packages' runtime dependencies; plain dpkg -i
+    # leaves them unconfigured when a library is missing.
+    $SUDO apt-get install -y $debs || die "apt-get install for $src failed"
 }
 
 # ---------------------------------------------------------------------------
