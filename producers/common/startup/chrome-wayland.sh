@@ -45,6 +45,12 @@ if [[ -n $_gpu_lib ]]; then
 fi
 unset _gpu_lib _cand
 
+# UI language: Chromium on Linux takes it from the GNU gettext LANGUAGE
+# variable, not --lang (which it ignores here). Default to Chinese; a caller
+# that wants another UI language can export LANGUAGE before running this.
+export LANGUAGE=${LANGUAGE:-zh_CN}
+export LANG=${LANG:-zh_CN.UTF-8}
+
 # --ozone-platform=wayland selects the Wayland backend instead of X11.
 # --use-angle=vulkan plus the Vulkan features switch ANGLE to its Vulkan
 # backend on PanVK (see the header note); WaylandWindowDecorations enables
