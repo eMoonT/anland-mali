@@ -202,7 +202,17 @@ do_download() {
         [[ $DRY_RUN == 1 ]] && return
         curl -fSL --retry 3 -C - -o "$HERE/$deb" "$base/$deb"
         if command -v dpkg >/dev/null 2>&1; then
-            dpkg -i "$HERE/$deb"
+            # dpkg alone does not resolve dependencies: the package is
+            # left unconfigured when its runtime libraries
+            # (libxkbfile1, libxfont2, libxcvt0, libfontenc1,
+            # libpixman-1-0) are missing. Installing the local .deb
+            # through apt-get pulls those in and configures it in
+            # one step; keep plain dpkg only where apt-get is absent.
+            if command -v apt-get >/dev/null 2>&1; then
+                apt-get install -y "$HERE/$deb"
+            else
+                dpkg -i "$HERE/$deb"
+            fi
         else
             # No package manager route: unpack the tree into PREFIX.
             local tmp
