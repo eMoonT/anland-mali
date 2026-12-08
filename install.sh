@@ -574,6 +574,7 @@ ensure_fork_mesa() {
     # and removes the fork. If the fork is gone by now, remove the
     # stock package and reinstall the fork package the mesa step
     # already built, so the fork is the final state.
+    [[ $DRY_RUN == 1 ]] && return 0
     [[ $PKG == pacman ]] || return 0
     skipped mesa && return 0
     pacman -Q mesa-panvk-kbase >/dev/null 2>&1 && return 0
