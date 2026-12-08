@@ -35,13 +35,13 @@ HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 SRC=${XWAYLAND_KBASE_SRC:-$HERE/../xwayland-kbase-src}
 STAGE=$HERE/stage
 PREFIX=${XWAYLAND_KBASE_PREFIX:-/usr}
-VERSION=1.0.0
+VERSION=1.0.1
 # The xwayland-kbase release the prebuilt package is fetched from by
 # --download; keep in step with the package version there.
-XWL_RELEASE=v1.0.0
-# Pinned: xwayland-kbase main after M3 (default-BadMatch open_client,
-# private-key fix, slack removal). Verify on a device before bumping.
-REF=475b75f5a06646a3fc71b93bc06e2e3495c427b3
+XWL_RELEASE=v1.0.1
+# Pinned: xwayland-kbase v1.0.1 release
+# (audit fixes + release workflow). Verify on a device before bumping.
+REF=4890bd0bdf98465ec038abb679158dd7cc77ea41
 TARBALL_URL=https://github.com/eMoonT/xwayland-kbase/archive/$REF.tar.gz
 MODE=build
 DRY_RUN=0
