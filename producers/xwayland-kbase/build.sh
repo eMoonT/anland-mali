@@ -183,7 +183,17 @@ pacman_install_local() {
     sed -i 's/^#\?LocalFileSigLevel.*/LocalFileSigLevel = Optional/' "$cfg"
     grep -q '^LocalFileSigLevel' "$cfg" || \
         printf '\n[options]\nLocalFileSigLevel = Optional\n' >>"$cfg"
-    pacman --config "$cfg" -U --noconfirm "$pkg" || rc=$?
+    # The fork mesa-panvk-kbase is the system's OpenGL driver, but
+    # packages built before it declared provides=opengl-driver do
+    # not satisfy a dep on the virtual opengl-driver (e.g.
+    # anland-xwayland-kbase). When the fork is installed, tell
+    # pacman the virtual dep is met instead of letting it pull
+    # stock mesa, which conflicts with the fork.
+    local -a assume=()
+    if pacman -Q mesa-panvk-kbase >/dev/null 2>&1; then
+        assume=(--assume-installed "opengl-driver=$(pacman -Q mesa-panvk-kbase | awk '{print $2}')")
+    fi
+    pacman --config "$cfg" -U --noconfirm "${assume[@]}" "$pkg" || rc=$?
     rm -f "$cfg"
     return $rc
 }
