@@ -391,6 +391,11 @@ package_arch() {
     ver=${ver//-/_}
     stage_tree "$stage"
     size=$(du -sb --apparent-size "$stage" | cut -f1)
+    # The fork is the system's OpenGL driver, so it must provide the
+    # virtual opengl-driver too (Arch's stock mesa provides both mesa
+    # and opengl-driver). Without it, installing a package that
+    # depends on opengl-driver (e.g. anland-xwayland-kbase) makes
+    # pacman offer stock mesa, which conflicts with this package.
     cat >"$stage/.PKGINFO" <<EOF
 pkgname = mesa-panvk-kbase
 pkgbase = mesa-panvk-kbase
@@ -403,6 +408,7 @@ size = $size
 arch = $pkg_arch
 license = MIT
 provides = mesa
+provides = opengl-driver
 conflict = mesa
 depend = glibc
 depend = libdrm
