@@ -251,8 +251,18 @@ xwayland_deps() {
                 x11proto-dev mesa-common-dev
             ;;
         pacman)
-            pkg_install base-devel meson ninja pkgconf libdrm libxkbfile \
-                libxfont2 libxcvt libxshmfence pixman wayland xorgproto mesa
+            # Do not list bare 'mesa' while the fork is installed:
+            # pacman -S mesa installs the real mesa package (an
+            # explicit request ignores provides) and its conflict
+            # removes mesa-panvk-kbase — that is what happened on
+            # 2026-12-08 (fork gone, libglvnd pulled in as a mesa
+            # dependency). The fork already provides mesa's headers
+            # and libraries. Only pull stock mesa when there is no
+            # fork (mesa step skipped).
+            local -a pkgs=(base-devel meson ninja pkgconf libdrm libxkbfile
+                libxfont2 libxcvt libxshmfence pixman wayland xorgproto)
+            pacman -Q mesa-panvk-kbase >/dev/null 2>&1 || pkgs+=(mesa)
+            pkg_install "${pkgs[@]}"
             ;;
         dnf)
             pkg_install meson ninja pkgconf libdrm-devel libxkbfile-devel \
@@ -588,6 +598,43 @@ ensure_fork_mesa() {
         die 'mesa-kbase package still did not install after reinstall'
 }
 
+ensure_fork_egl() {
+    # The fork is not built as a glvnd vendor: it installs its own
+    # libEGL.so.1.0.0 / libGLESv2.so.2.0.0 and points the soname
+    # symlinks at them, with no libEGL_mesa.so.0 and no vendor dir.
+    # Installing libglvnd (a later step can pull it in as a
+    # dependency) ships higher-versioned libEGL.so.1.1.0 /
+    # libGLESv2.so.2.1.0, and the ldconfig hook after the pacman
+    # transaction re-points the soname symlinks at libglvnd — whose
+    # EGL has no driver to dispatch to, so the compositor fails with
+    # "error creating EGL display (surfaceless)". Re-point the
+    # symlinks at the fork's libraries. Never run ldconfig here: it
+    # would flip them straight back. If the fork files are absent
+    # (e.g. a future glvnd-vendor build), this is a no-op.
+    [[ $DRY_RUN == 1 ]] && return 0
+    skipped mesa && return 0
+    local dir link target
+    for dir in /usr/lib /usr/lib/aarch64-linux-gnu /usr/lib/x86_64-linux-gnu; do
+        [[ -d $dir ]] || continue
+        link=$dir/libEGL.so.1
+        if [[ -e $dir/libEGL.so.1.0.0 ]]; then
+            target=$(readlink -f "$link" 2>/dev/null || true)
+            if [[ $target != "$dir/libEGL.so.1.0.0" ]]; then
+                sudo ln -sf libEGL.so.1.0.0 "$link"
+                log "re-pointed $link at the fork libEGL.so.1.0.0 (was: ${target:-missing})"
+            fi
+        fi
+        link=$dir/libGLESv2.so.2
+        if [[ -e $dir/libGLESv2.so.2.0.0 ]]; then
+            target=$(readlink -f "$link" 2>/dev/null || true)
+            if [[ $target != "$dir/libGLESv2.so.2.0.0" ]]; then
+                sudo ln -sf libGLESv2.so.2.0.0 "$link"
+                log "re-pointed $link at the fork libGLESv2.so.2.0.0 (was: ${target:-missing})"
+            fi
+        fi
+    done
+}
+
 verify_install() {
     # The installer must never report success while the core pieces
     # are missing. A first run can silently leave nothing installed
@@ -603,6 +650,20 @@ verify_install() {
         done
         [[ $icd_found == 1 ]] ||
             missing+=('mesa-kbase ICD (/usr/share/vulkan/icd.d/panfrost_kbase_icd.*.json)')
+        local dir target
+        for dir in /usr/lib /usr/lib/aarch64-linux-gnu /usr/lib/x86_64-linux-gnu; do
+            [[ -d $dir ]] || continue
+            if [[ -e $dir/libEGL.so.1.0.0 ]]; then
+                target=$(readlink -f "$dir/libEGL.so.1" 2>/dev/null || true)
+                [[ $target == "$dir/libEGL.so.1.0.0" ]] ||
+                    missing+=("EGL soname $dir/libEGL.so.1 does not point at the fork libEGL.so.1.0.0 (points at ${target:-nothing})")
+            fi
+            if [[ -e $dir/libGLESv2.so.2.0.0 ]]; then
+                target=$(readlink -f "$dir/libGLESv2.so.2" 2>/dev/null || true)
+                [[ $target == "$dir/libGLESv2.so.2.0.0" ]] ||
+                    missing+=("GLESv2 soname $dir/libGLESv2.so.2 does not point at the fork libGLESv2.so.2.0.0 (points at ${target:-nothing})")
+            fi
+        done
     fi
     if ! skipped xwayland; then
         [[ -x /usr/lib/anland/xwayland-kbase/bin/Xwayland ]] ||
@@ -691,6 +752,7 @@ main() {
         step_extras
     fi
     ensure_fork_mesa
+    ensure_fork_egl
     verify_install
     print_summary
 }
