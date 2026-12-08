@@ -4,7 +4,7 @@
 # ../stage. This PKGBUILD copies that tree into the package, following
 # the same "package the staged build" pattern as the other producers.
 pkgname=anland-xwayland-kbase
-pkgver=1.0.0
+pkgver=1.0.1
 pkgrel=1
 pkgdesc='Xwayland with DRI3 dma-buf passthrough for Mali kbase (Anland, Dimensity/Mali-G925)'
 arch=('aarch64')
