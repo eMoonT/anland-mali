@@ -184,16 +184,31 @@ pacman_install_local() {
     grep -q '^LocalFileSigLevel' "$cfg" || \
         printf '\n[options]\nLocalFileSigLevel = Optional\n' >>"$cfg"
     # The fork mesa-panvk-kbase is the system's OpenGL driver, but
-    # packages built before it declared provides=opengl-driver do
-    # not satisfy a dep on the virtual opengl-driver (e.g.
-    # anland-xwayland-kbase). When the fork is installed, tell
+    # it is not built as a glvnd vendor: it installs its own
+    # libEGL/libGLESv2 files, headers and .pc files, which libglvnd
+    # also ships, and older fork packages do not declare
+    # provides=opengl-driver. When the fork is installed, tell
     # pacman the virtual dep is met instead of letting it pull
-    # stock mesa, which conflicts with the fork.
-    local -a assume=()
+    # stock mesa (which conflicts with the fork), and let libglvnd
+    # take over the conflicting EGL/GLES files; ensure_fork_egl()
+    # in install.sh re-points the soname symlinks at the fork's
+    # versioned libraries afterwards.
+    local -a assume=() overwrite=()
     if pacman -Q mesa-panvk-kbase >/dev/null 2>&1; then
         assume=(--assume-installed "opengl-driver=$(pacman -Q mesa-panvk-kbase | awk '{print $2}')")
+        overwrite=(
+            --overwrite '/usr/include/EGL/*'
+            --overwrite '/usr/include/GL/*'
+            --overwrite '/usr/include/GLES2/*'
+            --overwrite '/usr/include/GLES3/*'
+            --overwrite '/usr/include/KHR/khrplatform.h'
+            --overwrite '/usr/lib/libEGL.so*'
+            --overwrite '/usr/lib/libGLESv2.so*'
+            --overwrite '/usr/lib/pkgconfig/egl.pc'
+            --overwrite '/usr/lib/pkgconfig/glesv2.pc'
+        )
     fi
-    pacman --config "$cfg" -U --noconfirm "${assume[@]}" "$pkg" || rc=$?
+    pacman --config "$cfg" -U --noconfirm "${assume[@]}" "${overwrite[@]}" "$pkg" || rc=$?
     rm -f "$cfg"
     return $rc
 }
