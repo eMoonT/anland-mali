@@ -611,9 +611,13 @@ ensure_fork_egl() {
     # "error creating EGL display (surfaceless)". Re-point the
     # symlinks at the fork's libraries. Never run ldconfig here: it
     # would flip them straight back. If the fork files are absent
-    # (e.g. a future glvnd-vendor build), this is a no-op.
+    # (e.g. a future glvnd-vendor build), this is a no-op. Runs
+    # whenever the fork files exist, even when the mesa step was
+    # skipped: a later step (xwayland, compositor) can install
+    # libglvnd and flip the symlinks, and the fork may already be
+    # installed from an earlier run — gating on the mesa step is
+    # what left them flipped after a --skip mesa rerun.
     [[ $DRY_RUN == 1 ]] && return 0
-    skipped mesa && return 0
     local dir link target
     for dir in /usr/lib /usr/lib/aarch64-linux-gnu /usr/lib/x86_64-linux-gnu; do
         [[ -d $dir ]] || continue
@@ -644,28 +648,37 @@ verify_install() {
     # Xwayland only shows up later. Check the files the stack needs
     # and fail loudly here instead of printing a success summary.
     local -a missing=()
-    if ! skipped mesa; then
-        local icd_found=0 f
+    # The fork may already be installed even when the mesa step is
+    # skipped (rerun with --skip mesa). Check the ICD whenever the
+    # mesa step ran or the fork is present, and always check the EGL
+    # sonames when the fork files exist: a later step can install
+    # libglvnd and flip them, and a flipped symlink must fail here
+    # instead of at niri startup.
+    local fork_present=0 f dir target
+    for dir in /usr/lib /usr/lib/aarch64-linux-gnu /usr/lib/x86_64-linux-gnu; do
+        [[ -e $dir/libvulkan_panfrost_kbase.so || -e $dir/libEGL.so.1.0.0 ]] && fork_present=1
+    done
+    if [[ $fork_present == 1 ]] || ! skipped mesa; then
+        local icd_found=0
         for f in /usr/share/vulkan/icd.d/panfrost_kbase_icd.*.json; do
             [[ -e $f ]] && icd_found=1
         done
         [[ $icd_found == 1 ]] ||
             missing+=('mesa-kbase ICD (/usr/share/vulkan/icd.d/panfrost_kbase_icd.*.json)')
-        local dir target
-        for dir in /usr/lib /usr/lib/aarch64-linux-gnu /usr/lib/x86_64-linux-gnu; do
-            [[ -d $dir ]] || continue
-            if [[ -e $dir/libEGL.so.1.0.0 ]]; then
-                target=$(readlink -f "$dir/libEGL.so.1" 2>/dev/null || true)
-                [[ $target == "$dir/libEGL.so.1.0.0" ]] ||
-                    missing+=("EGL soname $dir/libEGL.so.1 does not point at the fork libEGL.so.1.0.0 (points at ${target:-nothing})")
-            fi
-            if [[ -e $dir/libGLESv2.so.2.0.0 ]]; then
-                target=$(readlink -f "$dir/libGLESv2.so.2" 2>/dev/null || true)
-                [[ $target == "$dir/libGLESv2.so.2.0.0" ]] ||
-                    missing+=("GLESv2 soname $dir/libGLESv2.so.2 does not point at the fork libGLESv2.so.2.0.0 (points at ${target:-nothing})")
-            fi
-        done
     fi
+    for dir in /usr/lib /usr/lib/aarch64-linux-gnu /usr/lib/x86_64-linux-gnu; do
+        [[ -d $dir ]] || continue
+        if [[ -e $dir/libEGL.so.1.0.0 ]]; then
+            target=$(readlink -f "$dir/libEGL.so.1" 2>/dev/null || true)
+            [[ $target == "$dir/libEGL.so.1.0.0" ]] ||
+                missing+=("EGL soname $dir/libEGL.so.1 does not point at the fork libEGL.so.1.0.0 (points at ${target:-nothing})")
+        fi
+        if [[ -e $dir/libGLESv2.so.2.0.0 ]]; then
+            target=$(readlink -f "$dir/libGLESv2.so.2" 2>/dev/null || true)
+            [[ $target == "$dir/libGLESv2.so.2.0.0" ]] ||
+                missing+=("GLESv2 soname $dir/libGLESv2.so.2 does not point at the fork libGLESv2.so.2.0.0 (points at ${target:-nothing})")
+        fi
+    done
     if ! skipped xwayland; then
         [[ -x /usr/lib/anland/xwayland-kbase/bin/Xwayland ]] ||
             missing+=('xwayland-kbase launcher (/usr/lib/anland/xwayland-kbase/bin/Xwayland)')
