@@ -12,6 +12,10 @@
 #   * writes the kbase environment (PANVK_KBASE_DEVICE +
 #     PAN_KMOD_RESTRICT_TO_BACKENDS and friends) to
 #     /etc/profile.d/anland-kbase.sh and prints it,
+#   * installs the EGL boot fix (anland-fork-egl.service), which
+#     re-points the EGL/GLESv2 soname symlinks at the fork libraries
+#     on every boot — ldconfig flips them back to libglvnd otherwise,
+#     and clients then get a black window,
 #   * optionally installs the extras: the niri systemd unit (with
 #     SupplementaryGroups pre-filled from /dev/mali0) and the Chromium
 #     PanVK flags snippet.
@@ -473,6 +477,7 @@ step_system() {
             log 'note: no lvp ICD present; the software Vulkan fallback stays unavailable (expected with the fork Mesa)'
         fi
         write_env_file
+        install_fork_egl_bootfix
     else
         log 'warning: /dev/mali0 not present; skipping GPU group and kbase environment setup'
     fi
@@ -515,6 +520,88 @@ EOF
         } >> "$HOME/.bashrc"
         log "sourced $file from ~/.bashrc (non-login shells)"
     fi
+}
+
+install_fork_egl_bootfix() {
+    # Install the boot-time EGL soname re-pointing: the helper
+    # /usr/local/bin/anland-fork-egl plus the oneshot unit
+    # anland-fork-egl.service, enabled so it runs on every boot.
+    # ensure_fork_egl() fixes the symlinks at install time, but
+    # ldconfig (on boot, or an apt/dpkg trigger) flips them back to
+    # libglvnd's higher-versioned libraries — whose EGL has no driver
+    # to dispatch to, so clients get a black window (Debian 13:
+    # glmark2-es2 ran at 701/722 FPS but showed nothing). The unit
+    # re-points them before the compositor starts. It never runs
+    # ldconfig and is a no-op when the fork files are absent (e.g. a
+    # future glvnd-vendor build). Re-running install.sh just rewrites
+    # the same two files and re-enables the unit.
+    local helper=/usr/local/bin/anland-fork-egl
+    local unit=/etc/systemd/system/anland-fork-egl.service
+    if [[ $DRY_RUN == 1 ]]; then
+        printf '+ install %s and %s, enable anland-fork-egl.service\n' "$helper" "$unit"
+        return 0
+    fi
+    sudo tee "$helper" >/dev/null <<'HELPER_EOF'
+#!/usr/bin/env bash
+# anland-fork-egl — re-point the EGL/GLESv2 soname symlinks at the
+# PanVK fork libraries. Installed by install.sh (step_system) and run
+# on every boot by anland-fork-egl.service (as root, so no sudo here).
+#
+# The fork is not built as a glvnd vendor: it installs its own
+# libEGL.so.1.0.0 / libGLESv2.so.2.0.0, while libglvnd ships
+# higher-versioned libEGL.so.1.1.0 / libGLESv2.so.2.1.0. ldconfig
+# (boot, or an apt/dpkg trigger) re-points the soname symlinks at
+# libglvnd — whose EGL has no driver to dispatch to, so clients get
+# a black window. Re-point the symlinks at the fork's libraries.
+# Never run ldconfig here: it would flip them straight back. If the
+# fork files are absent (e.g. a future glvnd-vendor build), this is
+# a no-op. Same directory list and re-pointing logic as
+# ensure_fork_egl() in install.sh.
+set -euo pipefail
+for dir in /usr/lib /usr/lib/aarch64-linux-gnu /usr/lib/x86_64-linux-gnu; do
+    [[ -d $dir ]] || continue
+    link=$dir/libEGL.so.1
+    if [[ -e $dir/libEGL.so.1.0.0 ]]; then
+        target=$(readlink -f "$link" 2>/dev/null || true)
+        if [[ $target != "$dir/libEGL.so.1.0.0" ]]; then
+            ln -sf libEGL.so.1.0.0 "$link"
+            printf 'anland-fork-egl: re-pointed %s at the fork libEGL.so.1.0.0 (was: %s)\n' "$link" "${target:-missing}"
+        fi
+    fi
+    link=$dir/libGLESv2.so.2
+    if [[ -e $dir/libGLESv2.so.2.0.0 ]]; then
+        target=$(readlink -f "$link" 2>/dev/null || true)
+        if [[ $target != "$dir/libGLESv2.so.2.0.0" ]]; then
+            ln -sf libGLESv2.so.2.0.0 "$link"
+            printf 'anland-fork-egl: re-pointed %s at the fork libGLESv2.so.2.0.0 (was: %s)\n' "$link" "${target:-missing}"
+        fi
+    fi
+done
+HELPER_EOF
+    sudo chmod +x "$helper"
+    sudo tee "$unit" >/dev/null <<'UNIT_EOF'
+[Unit]
+Description=Re-point EGL/GLESv2 soname symlinks at the PanVK fork libraries
+Documentation=https://github.com/eMoonT/anland-mali
+# The fork is not a glvnd vendor: ldconfig (boot, or an apt/dpkg
+# trigger) re-points libEGL.so.1 / libGLESv2.so.2 at libglvnd's
+# higher-versioned libraries, whose EGL has no driver to dispatch to,
+# so clients get a black window. Re-point them at the fork's 1.0.0 /
+# 2.0.0 before the compositor starts. Never runs ldconfig.
+After=local-fs.target
+Before=anland-niri@.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/anland-fork-egl
+
+[Install]
+WantedBy=multi-user.target
+UNIT_EOF
+    sudo systemctl daemon-reload || log 'warning: systemctl daemon-reload failed (systemd not PID 1 in this container?)'
+    sudo systemctl enable anland-fork-egl.service || log 'warning: systemctl enable anland-fork-egl.service failed (systemd not PID 1 in this container?)'
+    log 'fork EGL boot fix installed: anland-fork-egl.service re-points the EGL/GLESv2 sonames at the fork libraries on every boot'
 }
 
 step_extras() {
