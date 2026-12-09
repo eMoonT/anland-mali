@@ -252,6 +252,10 @@ _anland_gpu_apply_mali_kbase() {
     _anland_gpu_set PAN_KMOD_RESTRICT_TO_BACKENDS kbase
     _anland_gpu_set PANVK_KBASE_WSI_NATIVE 1
     _anland_gpu_set PANVK_KBASE_DRI3 raw
+    # The xwayland-kbase passthrough DRI3 backend is inert without this: the
+    # launcher (bin/Xwayland) is an ELF binary and does not set it itself, so
+    # without it DRI3 is never registered and Vulkan/GL presentation fails.
+    _anland_gpu_set XWL_DMABUF_PASSTHROUGH 1
     if [[ -n $icd ]]; then
         # VK_DRIVER_FILES is the current name (Vulkan loader 1.3.207+);
         # VK_ICD_FILENAMES is the deprecated one that older loaders still read.
@@ -266,7 +270,7 @@ _anland_gpu_apply_mali_kbase() {
     _anland_gpu_unset KWIN_RENDER_NODES
     # Xwayland has no GBM device here, so upstream glamor cannot come up. The
     # xwayland-kbase build adds a dma-buf passthrough DRI3 backend that does not
-    # need one; its launcher sets XWL_DMABUF_PASSTHROUGH itself. Record which
+    # need one; it is activated by XWL_DMABUF_PASSTHROUGH above. Record which
     # case we are in so diagnostics and docs can branch instead of assuming the
     # software-only outcome.
     _anland_gpu_set ANLAND_X11_DRI3 \
