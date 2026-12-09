@@ -35,13 +35,13 @@ HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 SRC=${XWAYLAND_KBASE_SRC:-$HERE/../xwayland-kbase-src}
 STAGE=$HERE/stage
 PREFIX=${XWAYLAND_KBASE_PREFIX:-/usr}
-VERSION=1.1.0
+VERSION=1.2.0
 # The xwayland-kbase release the prebuilt package is fetched from by
 # --download; keep in step with the package version there.
-XWL_RELEASE=v1.1.0
+XWL_RELEASE=v1.2.0
 # Pinned: xwayland-kbase v1.0.1 release
 # (audit fixes + release workflow). Verify on a device before bumping.
-REF=6fff10fac2c7b1db7ba0a99a2ca177b7b348e5f3
+REF=dbe6d22dd92cecf7e85d91f2cad07c4538bc532a
 TARBALL_URL=https://github.com/eMoonT/xwayland-kbase/archive/$REF.tar.gz
 MODE=build
 DRY_RUN=0
