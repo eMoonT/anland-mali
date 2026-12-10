@@ -1,0 +1,46 @@
+From: Muse (for tsu)
+Subject: [PATCH A] panvk/kbase: pass a real idle fence to PresentPixmap by default
+
+Default to passing a real idle fence on kbase. With no fence, the X
+server reports idle_fence None in IdleNotify, and the WSI can never
+match the image back into the acquire queue, so a FIFO swapchain
+deadlocks once its images are exhausted (3 images on Xwayland).
+
+Opt out only explicitly, with PANVK_KBASE_DRI3_IDLE_FENCE=0.
+
+Note: passing a fence also enables modifier negotiation
+(use_modifiers()), so X11 clients default to AFBC instead of LINEAR
+on this backend. AFBC is already advertised and verified on
+xwayland-kbase, but making it the daily default is a separate call.
+
+Applies to Alhkxsj/mesa at 94381072196483828655ae94a634c328a02da2dc.
+See ~/workspace/xwayland-mesa-wsi-fifo-probe.md, section 8, option A.
+Do NOT open an MR on GitLab for this (repo AGENTS.md); apply to a
+local fork clone and build on device instead.
+
+Generated-by: LLM
+---
+--- a/src/panfrost/vulkan/panvk_wsi.c
++++ b/src/panfrost/vulkan/panvk_wsi.c
+@@ -264,10 +264,20 @@
+    const bool kcpu_fences =
+        !sw_device && panvk_wsi_kcpu_fences_enabled(physical_device);
+    const char *idle_fence_option = getenv("PANVK_KBASE_DRI3_IDLE_FENCE");
++   /* Default to passing a real idle fence to PresentPixmap. With no
++    * fence, the X server reports idle_fence None in IdleNotify, and the
++    * WSI can never match the image back into the acquire queue, so a
++    * FIFO swapchain deadlocks once its images are exhausted. Opt out
++    * only explicitly, with PANVK_KBASE_DRI3_IDLE_FENCE=0.
++    *
++    * Note: passing a fence also enables modifier negotiation
++    * (use_modifiers()), so X11 clients default to AFBC instead of
++    * LINEAR on this backend.
++    */
+    const bool no_present_idle_fence =
+       !sw_device && !raw_fd_dri3 &&
+       panvk_physical_device_uses_kbase(physical_device) &&
+-      (!idle_fence_option || !strcmp(idle_fence_option, "0"));
++      (idle_fence_option && !strcmp(idle_fence_option, "0"));
+ 
+    result = wsi_device_init(&physical_device->wsi_device,
+                             panvk_physical_device_to_handle(physical_device),

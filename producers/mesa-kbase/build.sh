@@ -27,6 +27,9 @@
 #     future work, so it is only useful for bring-up.
 #   * The build enables Gallium (panfrost + zink), EGL and GLES2 as well as
 #     PanVK, because anland reaches GL through Zink on top of PanVK.
+#   * Patches in producers/mesa-kbase/patches/*.patch are applied to the
+#     pinned source after fetch (see apply_patches). They must apply
+#     cleanly to $REF with `git apply`; keep them small and upstreamable.
 set -euo pipefail
 
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -210,6 +213,26 @@ fetch_source() {
         git -C "$SRC" checkout -q FETCH_HEAD || die 'checkout failed'
     fi
     [[ -f $SRC/meson.build ]] || die "not a Mesa tree: $SRC"
+}
+
+# apply_patches — apply the anland patches in $HERE/patches/ to $SRC.
+# fetch_source() checks out the pinned commit, which discards any
+# previously applied patch, so this runs after every fetch_source.
+# It is idempotent: a patch that is already applied is skipped
+# (detected with `git apply --check --reverse`).
+apply_patches() {
+    local patch_dir=$HERE/patches
+    [[ -d $patch_dir ]] || return 0
+    local p
+    for p in "$patch_dir"/*.patch; do
+        [[ -f $p ]] || continue
+        if git -C "$SRC" apply --check --reverse "$p" >/dev/null 2>&1; then
+            log "patch already applied, skipping: ${p##*/}"
+            continue
+        fi
+        log "applying patch: ${p##*/}"
+        git -C "$SRC" apply "$p" || die "failed to apply patch ${p##*/}"
+    done
 }
 
 build_dir() {
@@ -498,6 +521,7 @@ fi
 check_deps
 prepare_llvm 0
 fetch_source
+apply_patches
 
 case $MODE in
 build) do_build ;;
