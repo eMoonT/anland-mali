@@ -256,6 +256,14 @@ _anland_gpu_apply_mali_kbase() {
     # launcher (bin/Xwayland) is an ELF binary and does not set it itself, so
     # without it DRI3 is never registered and Vulkan/GL presentation fails.
     _anland_gpu_set XWL_DMABUF_PASSTHROUGH 1
+    # FIFO deadlocks against niri/Smithay: Smithay only releases a wl_buffer
+    # when a newer buffer supersedes it, while Mesa's X11 WSI in FIFO mode
+    # waits for IDLE_NOTIFY (== release) before it can re-acquire an image,
+    # so vkcube hangs with no rc (verified 2026-12-10 on :2; mailbox rc=0).
+    # Default Vulkan presentation to mailbox as a session-wide workaround.
+    # It is not a fix for the release model, and long continuous rendering
+    # can still exhaust swapchain images if release never comes.
+    _anland_gpu_set MESA_VK_WSI_PRESENT_MODE mailbox
     if [[ -n $icd ]]; then
         # VK_DRIVER_FILES is the current name (Vulkan loader 1.3.207+);
         # VK_ICD_FILENAMES is the deprecated one that older loaders still read.
