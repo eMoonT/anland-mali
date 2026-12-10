@@ -249,10 +249,16 @@ mesa_deps() {
 xwayland_deps() {
     case $PKG in
         apt)
+            # libgl-dev provides GL/gl.h for the xserver glx module;
+            # the fork does not install it (it is not built as a glvnd
+            # vendor). Normally already present via apt-get build-dep
+            # mesa in the mesa step; listed here so the xwayland build
+            # does not fail when build-dep was skipped or failed
+            # (2026-12-10: "GL/gl.h: No such file or directory").
             pkg_install build-essential meson ninja-build pkg-config \
                 libdrm-dev libxkbfile-dev libxfont-dev libxcvt-dev \
                 libxshmfence-dev libpixman-1-dev libwayland-dev \
-                x11proto-dev mesa-common-dev
+                x11proto-dev mesa-common-dev libgl-dev
             ;;
         pacman)
             # Do not list bare 'mesa' while the fork is installed:
@@ -267,6 +273,36 @@ xwayland_deps() {
                 libxfont2 libxcvt libxshmfence pixman wayland xorgproto)
             pacman -Q mesa-panvk-kbase >/dev/null 2>&1 || pkgs+=(mesa)
             pkg_install "${pkgs[@]}"
+            # GL/gl.h for the xserver glx module comes from libglvnd:
+            # the fork is not built as a glvnd vendor and does not
+            # install it — 2026-12-10 the xserver build failed with
+            # "GL/gl.h: No such file or directory". When the fork is
+            # installed, its EGL/GLES/GL files conflict with
+            # libglvnd's; let libglvnd take them over with the same
+            # --overwrite set as producers/xwayland-kbase/build.sh
+            # pacman_install_local, and ensure_fork_egl() (run at the
+            # end of main) re-points the soname symlinks at the fork
+            # afterwards.
+            if pacman -Q mesa-panvk-kbase >/dev/null 2>&1; then
+                local -a glvnd_cmd=(sudo pacman -S --needed --noconfirm
+                    --overwrite '/usr/include/EGL/*'
+                    --overwrite '/usr/include/GL/*'
+                    --overwrite '/usr/include/GLES2/*'
+                    --overwrite '/usr/include/GLES3/*'
+                    --overwrite '/usr/include/KHR/khrplatform.h'
+                    --overwrite '/usr/lib/libEGL.so*'
+                    --overwrite '/usr/lib/libGLESv2.so*'
+                    --overwrite '/usr/lib/pkgconfig/egl.pc'
+                    --overwrite '/usr/lib/pkgconfig/glesv2.pc'
+                    libglvnd)
+                if [[ $DRY_RUN == 1 ]]; then
+                    printf '+ %s\n' "${glvnd_cmd[*]}"
+                else
+                    "${glvnd_cmd[@]}"
+                fi
+            else
+                pkg_install libglvnd
+            fi
             ;;
         dnf)
             pkg_install meson ninja pkgconf libdrm-devel libxkbfile-devel \
