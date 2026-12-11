@@ -60,6 +60,7 @@ case_env() {
     unset PANVK_KBASE_DEVICE PAN_KMOD_RESTRICT_TO_BACKENDS PANVK_KBASE_WSI_NATIVE
     unset PANVK_KBASE_DRI3 VK_ICD_FILENAMES VK_DRIVER_FILES LIBGL_ALWAYS_SOFTWARE
     unset MESA_VK_WSI_PRESENT_MODE
+    unset PANVK_KBASE_EXPERIMENT
     unset ANLAND_X11_DRI3 _ANLAND_X11_KBASE_BIN
     unset ANLAND_DRM_DEVICE XWAYLAND_GBM_DEVICE KWIN_RENDER_NODES ANLAND_GPU_HAS_GBM
     unset WLR_RENDERER_ALLOW_SOFTWARE
@@ -122,7 +123,7 @@ out=$(
         "${PANVK_KBASE_WSI_NATIVE:-}" "${PANVK_KBASE_DRI3:-}" "${VK_ICD_FILENAMES:-}" \
         "${VK_DRIVER_FILES:-}" "${ANLAND_X11_DRI3:-}" "${ANLAND_ALLOW_NO_DRM:-}" \
         "${ANLAND_DRM_DEVICE:-unset}" "${KWIN_RENDER_NODES:-unset}" \
-        "${MESA_VK_WSI_PRESENT_MODE:-}"
+        "${MESA_VK_WSI_PRESENT_MODE:-}" "${PANVK_KBASE_EXPERIMENT:-}"
 )
 assert_eq 'mali: profile' mali-kbase "$(sed -n 1p <<<"$out")"
 assert_eq 'mali: MESA_LOADER_DRIVER_OVERRIDE' zink "$(sed -n 2p <<<"$out")"
@@ -140,6 +141,7 @@ assert_eq 'mali: ANLAND_ALLOW_NO_DRM' 1 "$(sed -n 11p <<<"$out")"
 assert_eq 'mali: no ANLAND_DRM_DEVICE' unset "$(sed -n 12p <<<"$out")"
 assert_eq 'mali: no KWIN_RENDER_NODES' unset "$(sed -n 13p <<<"$out")"
 assert_eq 'mali: MESA_VK_WSI_PRESENT_MODE' mailbox "$(sed -n 14p <<<"$out")"
+assert_eq 'mali: PANVK_KBASE_EXPERIMENT' vertexPipelineStoresAndAtomics "$(sed -n 15p <<<"$out")"
 
 # --- 4. panthor render node -> mali-panthor -----------------------------
 root=$(new_root panthor)
@@ -345,3 +347,4 @@ assert_eq 'mali: ANLAND_X11_DRI3 (launcher present)' raw "$out"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ $FAIL -eq 0 ]]
+

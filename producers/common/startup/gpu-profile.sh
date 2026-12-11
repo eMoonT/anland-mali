@@ -264,6 +264,15 @@ _anland_gpu_apply_mali_kbase() {
     # It is not a fix for the release model, and long continuous rendering
     # can still exhaust swapchain images if release never comes.
     _anland_gpu_set MESA_VK_WSI_PRESENT_MODE mailbox
+    # GPUI apps (Zed, sdkm-gui) need vertex shader storage blocks: their
+    # shaders use 1 vertex SSBO, but PanVK keeps
+    # vertexPipelineStoresAndAtomics=false by default, so Zink reports
+    # GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS=0 and wgpu fails to create the
+    # 'opaque_quads'/'poly_sprites' pipelines (white/black screen, verified
+    # 2026-12-11). The fork has an opt-in experiment flag; v13+ (G925)
+    # hardware supports it, it is off only because CTS write_after_read.vert
+    # fails with it enabled. Enable it by default on mali-kbase.
+    _anland_gpu_set PANVK_KBASE_EXPERIMENT vertexPipelineStoresAndAtomics
     if [[ -n $icd ]]; then
         # VK_DRIVER_FILES is the current name (Vulkan loader 1.3.207+);
         # VK_ICD_FILENAMES is the deprecated one that older loaders still read.
@@ -410,3 +419,4 @@ anland_gpu_check() {
     esac
     return 0
 }
+
