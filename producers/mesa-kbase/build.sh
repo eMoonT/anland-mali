@@ -38,10 +38,10 @@ JOBS=${JOBS:-$(nproc 2>/dev/null || echo 4)}
 PREFIX=${MESA_KBASE_PREFIX:-/usr}
 # Pinned on purpose: the kbase backend moves fast and a floating branch
 # makes on-device results irreproducible. This is Alhkxsj/mesa main as of
-# 2026-12-05; to upgrade, verify the new commit on a device, then change
+# 2026-12-15; to upgrade, verify the new commit on a device, then change
 # this one line. The built package records the exact commit (see
 # stamp_revision).
-REF=94381072196483828655ae94a634c328a02da2dc
+REF=bc25abe1c6e8759e84454a852071632f3772bee9
 REPO_NAME=alhkxsj
 MODE=build
 PKG_FORMAT=auto
@@ -126,7 +126,7 @@ esac
 
 check_deps() {
     local missing=0 t
-    for t in git meson ninja python3 pkg-config bison flex; do
+    for t in git meson ninja python3 pkg-config bison flex glslangValidator; do
         command -v "$t" >/dev/null 2>&1 || {
             printf 'missing: %s\n' "$t" >&2
             missing=1
