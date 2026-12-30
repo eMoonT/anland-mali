@@ -210,14 +210,31 @@ fetch_source() {
         fi
         log "updating $SRC to $REF"
         git_retry git -C "$SRC" fetch --depth 1 origin "$REF" || die 'fetch failed'
+        restore_patched_files
         git -C "$SRC" checkout -q FETCH_HEAD || die 'checkout failed'
     fi
     [[ -f $SRC/meson.build ]] || die "not a Mesa tree: $SRC"
 }
 
+# restore_patched_files — discard local changes to files the anland
+# patches touch, so checkout of a new pinned commit is not blocked by
+# a previously applied patch. Only patch-touched paths are restored;
+# any other local change still blocks checkout as usual.
+restore_patched_files() {
+    local patch_dir=$HERE/patches
+    [[ -d $patch_dir ]] || return 0
+    local p f
+    for p in "$patch_dir"/*.patch; do
+        [[ -f $p ]] || continue
+        while IFS= read -r f; do
+            git -C "$SRC" checkout -q -- "$f" 2>/dev/null || true
+        done < <(sed -n 's|^+++ b/||p' "$p")
+    done
+}
+
 # apply_patches — apply the anland patches in $HERE/patches/ to $SRC.
-# fetch_source() checks out the pinned commit, which discards any
-# previously applied patch, so this runs after every fetch_source.
+# fetch_source() restores patch-touched files and checks out the
+# pinned commit, so this runs after every fetch_source.
 # It is idempotent: a patch that is already applied is skipped
 # (detected with `git apply --check --reverse`).
 apply_patches() {
