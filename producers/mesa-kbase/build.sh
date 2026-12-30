@@ -38,10 +38,10 @@ JOBS=${JOBS:-$(nproc 2>/dev/null || echo 4)}
 PREFIX=${MESA_KBASE_PREFIX:-/usr}
 # Pinned on purpose: the kbase backend moves fast and a floating branch
 # makes on-device results irreproducible. This is Alhkxsj/mesa main as of
-# 2026-12-27; to upgrade, verify the new commit on a device, then change
+# 2026-12-29; to upgrade, verify the new commit on a device, then change
 # this one line. The built package records the exact commit (see
 # stamp_revision).
-REF=31831f0cdadedff07e20c2bf93010a71788746eb
+REF=cf5d55b6f4c7cb38a7ba1c179568f5728896c7fc
 REPO_NAME=alhkxsj
 MODE=build
 PKG_FORMAT=auto
