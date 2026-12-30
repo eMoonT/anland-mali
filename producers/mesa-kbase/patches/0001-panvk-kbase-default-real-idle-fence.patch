@@ -13,7 +13,7 @@ Note: passing a fence also enables modifier negotiation
 on this backend. AFBC is already advertised and verified on
 xwayland-kbase, but making it the daily default is a separate call.
 
-Applies to Alhkxsj/mesa at 94381072196483828655ae94a634c328a02da2dc.
+Applies to Alhkxsj/mesa at cf5d55b6f4c7cb38a7ba1c179568f5728896c7fc.
 See ~/workspace/xwayland-mesa-wsi-fifo-probe.md, section 8, option A.
 Do NOT open an MR on GitLab for this (repo AGENTS.md); apply to a
 local fork clone and build on device instead.
@@ -22,9 +22,9 @@ Generated-by: LLM
 ---
 --- a/src/panfrost/vulkan/panvk_wsi.c
 +++ b/src/panfrost/vulkan/panvk_wsi.c
-@@ -264,10 +264,20 @@
+@@ -280,9 +280,19 @@ panvk_wsi_init(struct panvk_physical_device *physical_device)
     const bool kcpu_fences =
-        !sw_device && panvk_wsi_kcpu_fences_enabled(physical_device);
+       !sw_device && panvk_wsi_kcpu_fences_enabled(physical_device);
     const char *idle_fence_option = getenv("PANVK_KBASE_DRI3_IDLE_FENCE");
 +   /* Default to passing a real idle fence to PresentPixmap. With no
 +    * fence, the X server reports idle_fence None in IdleNotify, and the
@@ -37,8 +37,7 @@ Generated-by: LLM
 +    * LINEAR on this backend.
 +    */
     const bool no_present_idle_fence =
-       !sw_device && !raw_fd_dri3 &&
-       panvk_physical_device_uses_kbase(physical_device) &&
+       uses_kbase && !sw_device && !raw_fd_dri3 &&
 -      (!idle_fence_option || !strcmp(idle_fence_option, "0"));
 +      (idle_fence_option && !strcmp(idle_fence_option, "0"));
  
